@@ -65,8 +65,9 @@ sealed class SettingsWindow : Form
 
     void Send(JsonObject m)
     {
-        if (IsDisposed || web.CoreWebView2 == null) return;
-        if (InvokeRequired) { BeginInvoke(() => Send(m)); return; }
+        if (IsDisposed) return;
+        if (InvokeRequired) { try { BeginInvoke(() => Send(m)); } catch (InvalidOperationException) { } return; }
+        if (web.CoreWebView2 == null) return;
         web.CoreWebView2.PostWebMessageAsJson(m.ToJsonString());
     }
 

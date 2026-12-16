@@ -129,10 +129,19 @@ sealed class TrayApp : ApplicationContext, IAppControl
         _ = RefreshUniFi();
     }
 
+    string unifiAsked = "";
+    DateTime unifiAskedAt;
+
+    // Asks UniFi for its video addresses only when the UniFi setup changes, or once a while after a failure (it limits how often it can be asked)
     async Task RefreshUniFi()
     {
         string? key = Secrets.Read(Secrets.UniFiFile);
-        if (settings.UniFi == null || key == null || !settings.Cameras.Any(c => c.UniFiId != null)) { unifiUrls.Clear(); return; }
+        if (settings.UniFi == null || key == null || !settings.Cameras.Any(c => c.UniFiId != null)) { unifiUrls.Clear(); unifiAsked = ""; return; }
+        string ask = settings.UniFi + "|" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
+        bool missing = settings.Cameras.Any(c => c.UniFiId != null && !unifiUrls.ContainsKey(c.UniFiId));
+        if (ask == unifiAsked && (!missing || DateTime.Now - unifiAskedAt < TimeSpan.FromMinutes(2))) return;
+        unifiAsked = ask;
+        unifiAskedAt = DateTime.Now;
         try
         {
             (_, List<UniFiCamera> cams) = await UniFiProtect.Read(settings.UniFi, key, CancellationToken.None);

@@ -21,6 +21,10 @@ if (host) host.addEventListener("message", e => {
     waiting.delete(m.reply);
     if (!w) return;
     if (m.ok) w.resolve(m.data); else { const err = new Error(m.error); err.kind = m.kind; w.reject(err); }
+  } else if (m.event === "preview") {
+    if (preview) preview.message(m.msg);
+  } else if (m.event === "previewFailed") {
+    if (preview) previewFailed(m.why);
   } else if (m.event === "picture") {
     if (m.url) pictures.set(m.entity, m.url);
     document.querySelectorAll('[data-picture="' + CSS.escape(m.entity) + '"]').forEach(slot => fillPicture(slot, m.url));
