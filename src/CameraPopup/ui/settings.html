@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<title>Camera Popup Settings</title>
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Settings sections">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 16 16" aria-hidden="true"><rect x=".6" y="2.6" width="14.8" height="10.8" rx="2.4" fill="none" stroke="#f5f5f7" stroke-width="1.2"/><rect x="7" y="7" width="7" height="5" rx=".8" fill="#2f8fff"/></svg>
+      Camera Popup
+    </div>
+    <a href="#cameras" data-view="cameras">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="11" height="10" rx="2"/><path d="M13 9l5-3v8l-5-3"/></svg>
+      Cameras
+    </a>
+    <a href="#popups" data-view="popups">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3.5" width="16" height="13" rx="2.5"/><rect x="10" y="10" width="5.5" height="4" rx="1"/></svg>
+      Pop-ups
+    </a>
+    <a href="#connections" data-view="connections">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5L10 3.5l7 6V16.5H3z"/><path d="M8 16.5v-4h4v4"/></svg>
+      Connections
+    </a>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText">Checking...</span></div>
+  </nav>
+
+  <main>
+    <!-- Connections -->
+    <section class="view" id="view-connections" hidden>
+      <div class="scroll">
+        <h1>Connections</h1>
+        <p class="lead" id="welcome" hidden>Welcome. Start by connecting to Home Assistant, then choose your cameras.</p>
+        <section class="pair">
+          <div class="form">
+            <div class="intro">
+              <h2>Home Assistant</h2>
+              <p>Finds your cameras, motion sensors and doors. To get a token, click your name in Home Assistant, then Security, then Create token.</p>
+            </div>
+            <div class="field">
+              <label for="haAddress">Address</label>
+              <input id="haAddress" type="text" spellcheck="false" autocomplete="off" placeholder="http://homeassistant.local:8123">
+            </div>
+            <div class="field">
+              <label for="haToken">Access token</label>
+              <input id="haToken" type="password" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="buttons">
+              <button class="primary" id="haTest">Test connection</button>
+              <button class="secondary" id="haOpen">Open Home Assistant</button>
+            </div>
+          </div>
+          <div class="result" id="haResult" aria-live="polite"><p class="muted">Not tested yet.</p></div>
+        </section>
+        <div class="rule"></div>
+        <section class="pair">
+          <div class="form">
+            <div class="intro">
+              <h2>UniFi (optional)</h2>
+              <p>Gets video straight from your UniFi cameras, so pop-ups open faster. Leave this empty if you have none. To get a key, open UniFi, then Settings, Control Plane, Integrations.</p>
+            </div>
+            <div class="grid2">
+              <div class="field">
+                <label for="uAddress">UniFi address</label>
+                <input id="uAddress" type="text" spellcheck="false" autocomplete="off" placeholder="192.168.1.1">
+              </div>
+              <div class="field">
+                <label for="uKey">UniFi key</label>
+                <input id="uKey" type="password" spellcheck="false" autocomplete="off">
+              </div>
+            </div>
+            <div class="buttons">
+              <button class="secondary" id="uTest">Test UniFi</button>
+              <button class="secondary" id="uRemove" hidden>Remove UniFi</button>
+            </div>
+          </div>
+          <div class="result" id="uResult" aria-live="polite"><p class="muted">Not set up.</p></div>
+        </section>
+        <p class="note">Your token and key are encrypted and stay on this PC.</p>
+      </div>
+      <footer class="bar" id="connFooter" hidden>
+        <span class="muted" id="connFooterText"></span>
+        <button class="primary" id="toChoose">Next: choose cameras</button>
+      </footer>
+    </section>
+
+    <!-- Choose cameras -->
+    <section class="view" id="view-choose" hidden>
+      <div class="scroll">
+        <div class="intro">
+          <h1>Choose your cameras</h1>
+          <p class="lead">Found in Home Assistant. Tick the ones you want to pop up.</p>
+        </div>
+        <p class="muted" id="chooseLoading">Looking for cameras...</p>
+        <p class="error" id="chooseError" hidden></p>
+        <div class="cards" id="cards"></div>
+        <div id="manualList"></div>
+        <button class="link" id="showAdd">Camera not listed? Add it by address</button>
+        <form class="addform" id="addForm" hidden>
+          <h2>Add a camera by address</h2>
+          <p class="muted">Use this for a camera that isn't in Home Assistant. Its app or manual shows an address starting with rtsp:// or rtsps://.</p>
+          <div class="grid2">
+            <div class="field"><label for="addName">Name</label><input id="addName" type="text" autocomplete="off" placeholder="Back Yard"></div>
+            <div class="field"><label for="addUrl">Video address</label><input id="addUrl" type="text" spellcheck="false" autocomplete="off" placeholder="rtsp://..."></div>
+          </div>
+          <p class="error" id="addError" hidden></p>
+          <div class="buttons">
+            <button class="primary" type="submit">Add camera</button>
+            <button class="secondary" type="button" id="cancelAdd">Cancel</button>
+          </div>
+        </form>
+      </div>
+      <footer class="bar">
+        <span class="muted" id="chosenCount"></span>
+        <button class="primary" id="saveChoice" disabled>Add cameras</button>
+      </footer>
+    </section>
+
+    <!-- Cameras (details come in the next stage) -->
+    <section class="view" id="view-cameras" hidden>
+      <div class="scroll">
+        <h1>Cameras</h1>
+        <p class="lead" id="camerasEmpty" hidden>No cameras yet.</p>
+        <ul class="plainlist" id="cameraList"></ul>
+        <div class="buttons">
+          <button class="primary" id="openChoose">Choose cameras</button>
+        </div>
+        <p class="note">Camera details (when it shows, size, video source and button) come in the next step of this build.</p>
+      </div>
+    </section>
+
+    <!-- Pop-ups (next stage) -->
+    <section class="view" id="view-popups" hidden>
+      <div class="scroll">
+        <h1>Pop-ups</h1>
+        <p class="note">Location, monitor, Start with Windows, Pause and new versions come in the next step of this build.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="settings.js"></script>
+</body>
+</html>

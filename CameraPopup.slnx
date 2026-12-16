@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/CameraPopup/CameraPopup.csproj" />
+  <Project Path="tests/CameraPopup.Tests/CameraPopup.Tests.csproj" />
+  <Project Path="tools/FakeHomeAssistant/FakeHomeAssistant.csproj" />
+</Solution>

@@ -9,3 +9,9 @@ selftest*
 updates-off
 startup-off
 position.json
+settings.json
+settings.json.tmp
+unifi-key.dat
+WebView2/
+bin/
+obj/
