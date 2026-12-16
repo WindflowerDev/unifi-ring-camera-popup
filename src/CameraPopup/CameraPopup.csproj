@@ -13,6 +13,7 @@
     <Company>WindflowerDev</Company>
     <!-- WebView2 ships a WPF part this app does not use; its WindowsBase version note is harmless -->
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
