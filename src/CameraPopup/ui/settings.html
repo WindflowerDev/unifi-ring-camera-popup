@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'">
 <title>Camera Popup Settings</title>
 <link rel="stylesheet" href="settings.css">
 </head>
@@ -119,28 +119,146 @@
       </footer>
     </section>
 
-    <!-- Cameras (details come in the next stage) -->
+    <!-- Cameras -->
     <section class="view" id="view-cameras" hidden>
-      <div class="scroll">
-        <h1>Cameras</h1>
-        <p class="lead" id="camerasEmpty" hidden>No cameras yet.</p>
-        <ul class="plainlist" id="cameraList"></ul>
-        <div class="buttons">
-          <button class="primary" id="openChoose">Choose cameras</button>
+      <div class="split">
+        <div class="camlist">
+          <ul id="cameraList" aria-label="Your cameras"></ul>
+          <button class="secondary addcams" id="openChoose">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+            Add cameras
+          </button>
         </div>
-        <p class="note">Camera details (when it shows, size, video source and button) come in the next step of this build.</p>
+        <div class="details">
+          <div class="scroll" id="camEmpty" hidden>
+            <h1>Cameras</h1>
+            <p class="lead">No cameras yet. Click Add cameras to choose them from Home Assistant.</p>
+          </div>
+          <div class="scroll" id="camForm" hidden>
+            <div class="camtop">
+              <div class="preview" id="preview">
+                <img id="previewPic" alt="">
+                <video id="previewVideo" autoplay muted playsinline></video>
+                <canvas id="previewCanvas" hidden></canvas>
+                <span class="live" id="previewLive" hidden>Live</span>
+                <p class="previewNote" id="previewNote"></p>
+                <span class="doorbtn" id="previewDoor" hidden></span>
+                <button class="secondary small watch" id="previewWatch" type="button" hidden>Watch live</button>
+              </div>
+              <div class="camfields">
+                <h1 id="camName"></h1>
+                <p class="muted" id="camRoute"></p>
+                <div class="field">
+                  <label for="showWhen">Show when</label>
+                  <select id="showWhen">
+                    <option value="both">Motion or doorbell press</option>
+                    <option value="motion">Motion only</option>
+                    <option value="doorbell">Doorbell press only</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="size">Pop-up size</label>
+                  <input type="range" id="size" min="15" max="60" step="1">
+                  <div class="ends"><span>Small</span><span>Large</span></div>
+                </div>
+                <div class="field">
+                  <label for="lens">Flatten fisheye</label>
+                  <input type="range" id="lens" min="0" max="10" step="1">
+                  <div class="ends"><span>Off</span><span>Most</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="grid2">
+              <div class="field">
+                <label for="videoFrom">Video from</label>
+                <select id="videoFrom">
+                  <option value="automatic">Automatic (fastest)</option>
+                  <option value="homeAssistant">Home Assistant</option>
+                  <option value="direct">A direct address</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="keepOpen">Keep it open</label>
+                <select id="keepOpen">
+                  <option value="s30">For 30 seconds</option>
+                  <option value="motion">Until motion stops</option>
+                  <option value="s60">For 1 minute</option>
+                </select>
+              </div>
+            </div>
+            <div class="field" id="directField" hidden>
+              <label for="directUrl">Direct address</label>
+              <input id="directUrl" type="text" spellcheck="false" autocomplete="off" placeholder="rtsp://...">
+            </div>
+            <p class="note" id="sensorNote"></p>
+            <div class="rule"></div>
+            <div class="toggle">
+              <div>
+                <label for="btnOn">Button on the video</label>
+                <p class="note">One click acts right away, with no confirmation.</p>
+              </div>
+              <input type="checkbox" class="sw" id="btnOn">
+            </div>
+            <div class="grid2" id="btnFields">
+              <div class="field">
+                <label for="btnDevice">Device</label>
+                <select id="btnDevice"></select>
+              </div>
+              <div class="field">
+                <label for="btnAction">What it does</label>
+                <select id="btnAction"></select>
+              </div>
+            </div>
+            <p class="ask" id="btnSuggest" hidden></p>
+            <p class="error" id="camError" hidden></p>
+          </div>
+          <footer class="bar" id="camBar" hidden>
+            <button class="danger" id="camRemove" type="button">Remove camera</button>
+            <span class="muted saved" id="camSaved" aria-live="polite"></span>
+            <button class="secondary push" id="camTest" type="button">Test pop-up</button>
+            <button class="primary" id="camSave" type="button">Save</button>
+          </footer>
+        </div>
       </div>
     </section>
 
-    <!-- Pop-ups (next stage) -->
+    <!-- Pop-ups -->
     <section class="view" id="view-popups" hidden>
       <div class="scroll">
-        <h1>Pop-ups</h1>
-        <p class="note">Location, monitor, Start with Windows, Pause and new versions come in the next step of this build.</p>
+        <div class="intro">
+          <h1>Pop-ups</h1>
+          <p class="lead">These apply to every camera.</p>
+        </div>
+        <div class="where">
+          <div class="spots" id="spots" role="group" aria-label="Where pop-ups open"></div>
+          <div class="wheretext">
+            <h2 id="spotName"></h2>
+            <p class="muted">Pick a spot, or drag a pop-up anywhere on screen. The next one opens where you left it.</p>
+            <div class="field">
+              <label for="monitor">Monitor</label>
+              <select id="monitor"></select>
+            </div>
+            <button class="link" id="resetSizes" type="button">Reset sizes you've dragged</button>
+          </div>
+        </div>
+        <div class="rule"></div>
+        <div class="toggle">
+          <div><label for="startup">Start with Windows</label><p class="note" id="startupNote">Opens quietly by the clock when you sign in.</p></div>
+          <input type="checkbox" class="sw" id="startup">
+        </div>
+        <div class="toggle">
+          <div><label for="paused">Pause pop-ups</label><p class="note">The tray icon shows a yellow dot while paused.</p></div>
+          <input type="checkbox" class="sw" id="paused">
+        </div>
+        <div class="toggle">
+          <div><label for="updates">Tell me about new versions</label><p class="note">Nothing installs until you say so.</p></div>
+          <input type="checkbox" class="sw" id="updates">
+        </div>
       </div>
     </section>
   </main>
 </div>
+<script src="video.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

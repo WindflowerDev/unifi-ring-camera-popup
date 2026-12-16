@@ -11,6 +11,7 @@ static class Program
         if (d >= 0 && d + 1 < args.Length)
         {
             AppPaths.Data = Path.GetFullPath(args[d + 1]);
+            AppPaths.TestCopy = true;
             Directory.CreateDirectory(AppPaths.Data);
         }
         // one copy per settings folder, so a test copy can run beside an installed one
@@ -29,49 +30,3 @@ static class Program
     }
 }
 
-// The tray icon. Pop-ups are added in the next stage; for now it opens Settings.
-sealed class TrayApp : ApplicationContext
-{
-    readonly NotifyIcon tray = new();
-    readonly AppSettings settings;
-    SettingsWindow? window;
-
-    public TrayApp(bool openSettings)
-    {
-        settings = AppSettings.Load();
-        AppPaths.Log("Started version " + Program.Version + ". Settings folder: " + AppPaths.Data);
-        ContextMenuStrip menu = new();
-        menu.Items.Add("Settings...", null, (_, _) => OpenSettings(null));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => { tray.Visible = false; ExitThread(); });
-        tray.ContextMenuStrip = menu;
-        tray.Icon = TrayIcons.AppIcon();
-        tray.Text = "Camera Popup";
-        tray.DoubleClick += (_, _) => OpenSettings(null);
-        tray.Visible = true;
-
-        bool firstRun = !settings.SetupDone || settings.HomeAssistant == null || !Secrets.Has(Secrets.HomeAssistantFile);
-        if (firstRun || openSettings) OpenSettings(firstRun ? "connections" : null);
-    }
-
-    void OpenSettings(string? view)
-    {
-        if (window != null && !window.IsDisposed)
-        {
-            if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
-            window.Activate();
-            return;
-        }
-        window = new SettingsWindow(settings, view ?? "cameras");
-        window.FormClosed += (_, _) => window = null;
-        window.Show();
-        window.WindowState = FormWindowState.Normal;   // Windows may ask a newly started program to open minimized
-        window.Activate();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) { tray.Visible = false; tray.Dispose(); }
-        base.Dispose(disposing);
-    }
-}

@@ -11,6 +11,8 @@ static class TrayIcons
     public static Icon AppIcon(int size = 32, bool lightTaskbar = false) =>
         Make(Draw(size, lightTaskbar ? Color.FromArgb(27, 31, 36) : Color.White, Color.Empty));
 
+    public static Icon Make(int size, Color line, Color dot) => Make(Draw(size, line, dot));
+
     static Icon Make(Bitmap b)
     {
         using (b)

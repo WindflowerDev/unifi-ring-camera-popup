@@ -211,6 +211,7 @@ static class Discovery
                     c.Button = ButtonSettings.For(f.Suggestion.Entity, f.Suggestion.Name);   // off and unconfirmed
                 s.Cameras.Add(c);
             }
+            c.Picture = f.PictureEntity;
             c.HaEntity = f.Key;
             c.HaDevice = f.DeviceId;
             c.UniFiId = f.UniFi?.Id;

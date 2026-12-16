@@ -19,7 +19,7 @@ class AppSettings
     public List<List<string>> NotSame { get; set; } = new(); // pairs the user said are different cameras
     public List<List<string>> Same { get; set; } = new();    // pairs the user said are one camera
 
-    static readonly JsonSerializerOptions json = new()
+    internal static readonly JsonSerializerOptions json = new()
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,   // a hand-edited "unifi" still counts
@@ -122,6 +122,7 @@ class CameraSettings
     public string Name { get; set; } = "";
     public string? HaEntity { get; set; }           // live camera entity in Home Assistant
     public string? HaDevice { get; set; }
+    public string? Picture { get; set; }            // entry used for still pictures in Settings
     public string? UniFiId { get; set; }            // camera id in UniFi Protect, when matched
     public string? DirectUrl { get; set; }          // rtsp:// or rtsps:// typed by the user or kept from 1.1
     public VideoSource Video { get; set; } = VideoSource.Automatic;

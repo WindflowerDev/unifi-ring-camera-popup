@@ -27,9 +27,13 @@ sealed class SettingsWindow : Form
     static readonly JsonSerializerOptions camel = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     public event Action? SettingsChanged;
 
-    public SettingsWindow(AppSettings settings, string startView)
+    readonly IAppControl app;
+    WebRtcSignal? preview;
+
+    public SettingsWindow(AppSettings settings, string startView, IAppControl app)
     {
         this.settings = settings;
+        this.app = app;
         this.startView = startView;
         Text = "Camera Popup Settings";
         BackColor = Color.FromArgb(0x1d, 0x1d, 0x1f);
@@ -41,7 +45,7 @@ sealed class SettingsWindow : Form
         Controls.Add(web);
         try { Icon = TrayIcons.AppIcon(); } catch { }
         Load += async (_, _) => await Start();
-        FormClosed += (_, _) => closing.Cancel();
+        FormClosed += (_, _) => { closing.Cancel(); preview?.Dispose(); };
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -53,17 +57,8 @@ sealed class SettingsWindow : Form
 
     async Task Start()
     {
-        CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppPaths.Data, "WebView2"));
-        await web.EnsureCoreWebView2Async(env);
-        CoreWebView2Settings s = web.CoreWebView2.Settings;
-        s.AreDevToolsEnabled = Environment.GetEnvironmentVariable("CAMERAPOPUP_DEVTOOLS") == "1";
-        s.AreDefaultContextMenusEnabled = false;
-        s.IsStatusBarEnabled = false;
-        s.IsZoomControlEnabled = false;
-        s.AreBrowserAcceleratorKeysEnabled = false;
-        web.CoreWebView2.SetVirtualHostNameToFolderMapping("settings.camerapopup", AppPaths.Ui, CoreWebView2HostResourceAccessKind.DenyCors);
-        web.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
-        web.CoreWebView2.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://settings.camerapopup/")) e.Cancel = true; };
+        await web.EnsureCoreWebView2Async(await WebViews.Environment());
+        WebViews.Lock(web.CoreWebView2, "settings");
         web.CoreWebView2.WebMessageReceived += async (_, e) => await OnMessage(e.WebMessageAsJson);
         web.CoreWebView2.Navigate("https://settings.camerapopup/settings.html#" + startView);
     }
@@ -93,6 +88,16 @@ sealed class SettingsWindow : Form
                 "choose" => Choose(m!),
                 "addByAddress" => AddByAddress((string?)m!["name"] ?? "", (string?)m["url"] ?? ""),
                 "openHa" => OpenHa(),
+                "cameras" => Cameras(),
+                "doors" => await Doors(),
+                "saveCamera" => SaveCamera(m!["camera"]!),
+                "removeCamera" => RemoveCamera((string?)m!["id"] ?? ""),
+                "testCamera" => TestCamera(m!["camera"]!),
+                "previewStart" => await PreviewStart((string?)m!["entity"] ?? ""),
+                "previewStop" => PreviewStop(),
+                "preview" => await PreviewMessage(m!["msg"]!),
+                "popups" => Popups(),
+                "setPopups" => SetPopups(m!),
                 _ => throw new Exception("unknown request " + cmd),
             };
             reply["ok"] = true;
@@ -125,7 +130,7 @@ sealed class SettingsWindow : Form
         ["hasToken"] = Secrets.Has(Secrets.HomeAssistantFile),
         ["unifi"] = settings.UniFi,
         ["hasUniFiKey"] = Secrets.Has(Secrets.UniFiFile),
-        ["haStatus"] = haStatus,
+        ["haStatus"] = haStatus == "unknown" ? app.HaStatus : haStatus,
         ["cameras"] = JsonSerializer.SerializeToNode(settings.Cameras.Select(c => new { c.Id, c.Name, c.HaEntity, hasDirect = c.DirectUrl != null || c.UniFiId != null }), camel),
     };
 
@@ -326,6 +331,173 @@ sealed class SettingsWindow : Form
         settings.Save();
         SettingsChanged?.Invoke();
         return State();
+    }
+
+    // ---------- Cameras screen ----------
+    JsonNode? Cameras()
+    {
+        JsonArray list = new();
+        foreach (CameraSettings c in settings.Cameras)
+        {
+            JsonObject o = JsonSerializer.SerializeToNode(c, AppSettings.json)!.AsObject();
+            string? pic = c.Picture ?? (c.HaEntity != null && !(c.HaEntity.Contains("live_view")) ? c.HaEntity : null);
+            o["picture"] = pic;
+            o["motionCanEnd"] = c.Motion.Any(x => !x.StartsWith("event."));
+            o["hasUniFi"] = c.UniFiId != null && settings.UniFi != null;
+            o["unifiAddressKnown"] = c.UniFiId != null && app.DirectUrlFor(c) != c.DirectUrl;
+            o["route"] = Route(c);
+            list.Add(o);
+        }
+        _ = LoadPictures(settings.Cameras.Select(c => c.Picture ?? (c.HaEntity != null && !c.HaEntity.Contains("live_view") ? c.HaEntity : null)).Where(p => p != null).Distinct().ToList()!);
+        return new JsonObject { ["cameras"] = list, ["hasMpv"] = app.HasMpv, ["unifi"] = settings.UniFi != null };
+    }
+
+    // What "Automatic" will use for this camera, in plain words
+    string Route(CameraSettings c)
+    {
+        bool unifi = c.UniFiId != null && app.DirectUrlFor(c) != null && app.DirectUrlFor(c) != c.DirectUrl;
+        if (unifi) return "UniFi direct (about 0.3 seconds)";
+        if (c.HaEntity != null) return "Home Assistant (about 1 to 3 seconds)";
+        if (c.DirectUrl != null) return "its direct address";
+        return "nothing yet";
+    }
+
+    async Task<JsonNode?> Doors()
+    {
+        if (ha == null)
+        {
+            if (settings.HomeAssistant == null || !Secrets.Has(Secrets.HomeAssistantFile)) return new JsonArray();
+            await TestHa(settings.HomeAssistant, "");
+        }
+        HashSet<string> tracked = ha!.Entities.Where(e => e.Domain == "device_tracker" && e.DeviceId != null).Select(e => e.DeviceId!).ToHashSet();
+        return new JsonArray(ha.Entities
+            .Where(e => !e.Hidden && (e.Domain == "lock" || (e.Domain == "cover" && e.DeviceClass is "garage" or "gate" or "door")))
+            .Where(e => e.DeviceId == null || !tracked.Contains(e.DeviceId))   // cars and phones aren't offered
+            .OrderBy(e => e.Name)
+            .Select(e => (JsonNode)new JsonObject { ["entity"] = e.EntityId, ["name"] = e.Name, ["kind"] = e.Domain })
+            .ToArray());
+    }
+
+    // Reads the editable parts of a camera from the page. Everything else stays as it was.
+    CameraSettings Edited(JsonNode n, out CameraSettings original)
+    {
+        string id = (string?)n["id"] ?? "";
+        original = settings.Cameras.FirstOrDefault(c => c.Id == id) ?? throw new Exception("That camera is no longer in Settings.");
+        CameraSettings c = JsonSerializer.Deserialize<CameraSettings>(JsonSerializer.Serialize(original, AppSettings.json), AppSettings.json)!;
+        CameraSettings p = JsonSerializer.Deserialize<CameraSettings>(n.ToJsonString(), AppSettings.json)!;
+        c.ShowWhen = p.ShowWhen;
+        c.Height = Math.Clamp(p.Height, 0.12, 0.7);
+        c.LensK1 = Math.Clamp(p.LensK1, -0.6, 0);
+        c.LensK2 = Math.Clamp(p.LensK2, -0.06, 0);
+        c.Video = p.Video;
+        c.Hold = p.Hold;
+        c.HoldSeconds = p.HoldSeconds is 30 or 60 ? p.HoldSeconds : 30;
+        string? url = p.DirectUrl?.Trim();
+        if (c.Video == VideoSource.Direct || !string.IsNullOrEmpty(url))
+        {
+            if (string.IsNullOrEmpty(url) && c.Video == VideoSource.Direct && c.UniFiId == null)
+                throw new FormatException("Type the camera's direct address, starting with rtsp:// or rtsps://.");
+            if (!string.IsNullOrEmpty(url) && url != original.DirectUrl && (!Uri.TryCreate(url, UriKind.Absolute, out Uri? u) || (u.Scheme != "rtsp" && u.Scheme != "rtsps")))
+                throw new FormatException("The direct address should start with rtsp:// or rtsps://.");
+        }
+        c.DirectUrl = string.IsNullOrEmpty(url) ? null : url;
+        if (c.Video == VideoSource.HomeAssistant && c.HaEntity == null) throw new FormatException("This camera isn't in Home Assistant, so its video has to come from a direct address.");
+        if (p.Button is { Enabled: true } b && b.Entity.Length > 0)
+        {
+            bool same = original.Button != null && original.Button.Entity == b.Entity;
+            ButtonSettings nb = same ? original.Button! : ButtonSettings.For(b.Entity, (string?)n["button"]?["name"] ?? "");
+            nb.Enabled = true;
+            nb.Confirmed = true;   // switching it on is the user's confirmation
+            c.Button = nb;
+        }
+        else if (c.Button != null) c.Button.Enabled = false;
+        return c;
+    }
+
+    JsonNode? SaveCamera(JsonNode n)
+    {
+        CameraSettings c = Edited(n, out CameraSettings original);
+        if (Math.Abs(c.Height - original.Height) > 0.001) app.ResetSize(c.Name);   // the slider wins over a dragged size
+        settings.Cameras[settings.Cameras.IndexOf(original)] = c;
+        settings.Save();
+        SettingsChanged?.Invoke();
+        AppPaths.Log("Settings: saved " + c.Name);
+        return Cameras();
+    }
+
+    JsonNode? RemoveCamera(string id)
+    {
+        CameraSettings? c = settings.Cameras.FirstOrDefault(x => x.Id == id);
+        if (c == null) return Cameras();
+        settings.Cameras.Remove(c);
+        if (c.HaEntity != null && !settings.Hidden.Contains(c.HaEntity)) settings.Hidden.Add(c.HaEntity);
+        app.ResetSize(c.Name);
+        settings.Save();
+        SettingsChanged?.Invoke();
+        AppPaths.Log("Settings: removed " + c.Name);
+        return Cameras();
+    }
+
+    // Tests what's on screen now, saved or not
+    JsonNode? TestCamera(JsonNode n)
+    {
+        CameraSettings c = Edited(n, out _);
+        app.Test(c);
+        return null;
+    }
+
+    // ---------- live preview: Home Assistant WebRTC straight into this page ----------
+    async Task<JsonNode?> PreviewStart(string entity)
+    {
+        PreviewStop();
+        string? token = Secrets.Read(Secrets.HomeAssistantFile);
+        if (settings.HomeAssistant == null || token == null || !settings.Cameras.Any(c => c.HaEntity == entity))
+            throw new FormatException("Live preview needs the camera to be in Home Assistant.");
+        WebRtcSignal s = new(new Uri(settings.HomeAssistant), token, entity,
+            m => Send(new JsonObject { ["event"] = "preview", ["msg"] = m }),
+            why => Send(new JsonObject { ["event"] = "previewFailed", ["why"] = why }));
+        preview = s;
+        await s.Begin(0, 0);   // the page applies the fisheye setting itself, so the slider shows at once
+        return null;
+    }
+
+    JsonNode? PreviewStop()
+    {
+        preview?.Dispose();
+        preview = null;
+        return null;
+    }
+
+    async Task<JsonNode?> PreviewMessage(JsonNode msg)
+    {
+        if (preview != null) await preview.FromPage(msg);
+        return null;
+    }
+
+    // ---------- Pop-ups screen ----------
+    JsonNode? Popups()
+    {
+        (int side, int end, bool custom) = app.Location;
+        return new JsonObject
+        {
+            ["side"] = side, ["end"] = end, ["custom"] = custom,
+            ["monitors"] = new JsonArray(app.Monitors.Select(x => (JsonNode)new JsonObject { ["id"] = x.id, ["label"] = x.label }).ToArray()),
+            ["monitor"] = app.Monitor,
+            ["startup"] = app.StartsWithWindows, ["canStartup"] = app.CanSetStartup,
+            ["paused"] = app.Paused,
+            ["updates"] = settings.CheckForUpdates,
+        };
+    }
+
+    JsonNode? SetPopups(JsonNode m)
+    {
+        if (m["side"] != null) app.SetLocation(Math.Clamp((int)m["side"]!, -1, 1), Math.Clamp((int)m["end"]!, -1, 1));
+        if ((string?)m["monitor"] is string mon) app.SetMonitor(mon);
+        if (m["startup"] != null) app.SetStartup((bool)m["startup"]!);
+        if (m["paused"] != null) app.Paused = (bool)m["paused"]!;
+        if (m["updates"] != null) { settings.CheckForUpdates = (bool)m["updates"]!; settings.Save(); }
+        if (m["resetSizes"] != null) app.ResetSize(null);
+        return Popups();
     }
 
     JsonNode? OpenHa()

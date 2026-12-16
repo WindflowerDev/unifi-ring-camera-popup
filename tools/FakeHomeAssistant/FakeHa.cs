@@ -14,6 +14,8 @@ public sealed class FakeHa : IDisposable
     public const string TestToken = "fake-ha-test-token";
     public readonly List<string> ServiceCalls = new();
     public int RefusedLogins;
+    public bool FailNextService;   // set by /fake/fail: the next door button press is refused
+    readonly List<(Func<JsonNode, Task> send, int id, HashSet<string> watch)> subscriptions = new();
     readonly HttpListener http = new();
     readonly CancellationTokenSource stop = new();
     public int Port { get; }
@@ -52,6 +54,16 @@ public sealed class FakeHa : IDisposable
                 await Talk(w.WebSocket);
                 return;
             }
+            // test controls, reachable only from this PC: /fake/set?entity=binary_sensor.x&state=on, /fake/fail
+            if (path == "/fake/set" || path == "/fake/fail")
+            {
+                if (path == "/fake/fail") FailNextService = true;
+                else await SetState(ctx.Request.QueryString["entity"] ?? "", ctx.Request.QueryString["state"] ?? "");
+                byte[] okText = Encoding.UTF8.GetBytes("ok");
+                await ctx.Response.OutputStream.WriteAsync(okText);
+                ctx.Response.Close();
+                return;
+            }
             if (path.StartsWith("/api/camera_proxy/"))
             {
                 string auth = ctx.Request.Headers["Authorization"] ?? "";
@@ -73,7 +85,13 @@ public sealed class FakeHa : IDisposable
 
     async Task Talk(WebSocket ws)
     {
-        async Task Send(JsonNode n) => await ws.SendAsync(Encoding.UTF8.GetBytes(n.ToJsonString()), WebSocketMessageType.Text, true, stop.Token);
+        SemaphoreSlim sendLock = new(1, 1);
+        async Task Send(JsonNode n)
+        {
+            await sendLock.WaitAsync();
+            try { if (ws.State == WebSocketState.Open) await ws.SendAsync(Encoding.UTF8.GetBytes(n.ToJsonString()), WebSocketMessageType.Text, true, stop.Token); }
+            finally { sendLock.Release(); }
+        }
         await Send(new JsonObject { ["type"] = "auth_required", ["ha_version"] = Data.Version });
         bool signedIn = false;
         byte[] buf = new byte[65536];
@@ -125,9 +143,19 @@ public sealed class FakeHa : IDisposable
                 case "call_service":
                     string call = (string?)m["domain"] + "." + (string?)m["service"] + " " + m["target"]?.ToJsonString();
                     lock (ServiceCalls) ServiceCalls.Add(call);
-                    Log?.Invoke("SERVICE CALLED (recorded, nothing done): " + call);
+                    Log?.Invoke("SERVICE CALLED (recorded, pretend device only): " + call);
+                    if (FailNextService) { FailNextService = false; ok = false; Log?.Invoke("  refused it, as asked by /fake/fail"); break; }
                     result = new JsonObject();
+                    _ = Pretend((string?)m["service"] ?? "", (string?)m["target"]?["entity_id"] ?? "");
                     break;
+                case "subscribe_entities":
+                    HashSet<string> watch = (m["entity_ids"] as JsonArray)?.Select(x => (string)x!).ToHashSet() ?? new();
+                    lock (subscriptions) subscriptions.Add((Send, id, watch));
+                    await Send(new JsonObject { ["id"] = id, ["type"] = "result", ["success"] = true, ["result"] = null });
+                    JsonObject added = new();
+                    foreach (string w in watch) if (Data.Live.TryGetValue(w, out string? st)) added[w] = new JsonObject { ["s"] = st, ["a"] = new JsonObject() };
+                    await Send(new JsonObject { ["id"] = id, ["type"] = "event", ["event"] = new JsonObject { ["a"] = added } });
+                    continue;
                 default:
                     ok = false;
                     break;
@@ -136,6 +164,37 @@ public sealed class FakeHa : IDisposable
             if (ok) reply["result"] = result; else reply["error"] = new JsonObject { ["code"] = "unknown_command", ["message"] = "Unknown command." };
             await Send(reply);
         }
+    }
+
+    // Changes a pretend entity and tells everyone watching it
+    public async Task SetState(string entity, string state)
+    {
+        if (entity.Length == 0 || state.Length == 0) return;
+        Data.Live.TryGetValue(entity, out string? was);
+        Data.Live[entity] = state;
+        Log?.Invoke(entity + ": " + was + " -> " + state);
+        List<(Func<JsonNode, Task> send, int id, HashSet<string> watch)> subs;
+        lock (subscriptions) subs = subscriptions.Where(s => s.watch.Contains(entity)).ToList();
+        foreach (var s in subs)
+        {
+            try
+            {
+                await s.send(new JsonObject
+                {
+                    ["id"] = s.id, ["type"] = "event",
+                    ["event"] = new JsonObject { ["c"] = new JsonObject { [entity] = new JsonObject { ["+"] = new JsonObject { ["s"] = state } } } },
+                });
+            }
+            catch { lock (subscriptions) subscriptions.Remove(s); }
+        }
+    }
+
+    // The pretend lock and garage door react like real ones, a moment later
+    async Task Pretend(string service, string entity)
+    {
+        await Task.Delay(800);
+        if (service == "unlock") await SetState(entity, "unlocked");
+        else if (service == "open_cover") { await SetState(entity, "opening"); await Task.Delay(1500); await SetState(entity, "open"); }
     }
 
     // A plain picture: a colour that fades from top to bottom
@@ -249,10 +308,12 @@ public static class Data
         _ => Array.Empty<string>(),
     };
 
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Live = new(entities.Select(e => new KeyValuePair<string, string>(e.Id, e.State)));
+
     public static JsonArray States() => new(entities.Select(e => (JsonNode)new JsonObject
     {
         ["entity_id"] = e.Id,
-        ["state"] = e.State,
+        ["state"] = Live.GetValueOrDefault(e.Id, e.State),
         ["attributes"] = e.DeviceClass == null ? new JsonObject { ["friendly_name"] = e.Name } : new JsonObject { ["friendly_name"] = e.Name, ["device_class"] = e.DeviceClass },
     }).ToArray());
 

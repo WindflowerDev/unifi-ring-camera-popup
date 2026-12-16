@@ -64,7 +64,9 @@ function show(view) {
     if (a.dataset.view === navView) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   if (view === "choose") loadCameras();
-  if (view === "cameras") drawCameraList();
+  if (view !== "cameras") stopPreview();
+  if (view === "cameras") loadCams(selected && selected.id);
+  if (view === "popups") loadPopups();
 }
 window.addEventListener("hashchange", () => show(location.hash.slice(1) || "cameras"));
 
@@ -143,6 +145,7 @@ let found = [];
 const chosen = new Set(), same = [], notSame = [], mergedAway = new Set();
 
 function fillPicture(slot, url) {
+  if (slot.tagName === "IMG") { if (url) slot.src = url; return; }
   if (url) slot.replaceWith(el("img", { class: "pic", src: url, alt: "" }));
   else { slot.textContent = "No picture right now"; slot.removeAttribute("data-picture"); }
 }
@@ -249,15 +252,281 @@ $("addForm").addEventListener("submit", async e => {
   }
 });
 
-// ---------- Cameras (list only for now) ----------
-function drawCameraList() {
-  if (!state) return;
-  $("camerasEmpty").hidden = state.cameras.length > 0;
-  $("cameraList").replaceChildren(...state.cameras.map(c =>
-    el("li", {}, el("span", {}, c.name), el("span", { class: "muted" }, c.haEntity ? "From Home Assistant" : "Added by address"))));
-  $("openChoose").textContent = state.cameras.length ? "Choose cameras again" : "Choose cameras";
+// ---------- Cameras ----------
+let cams = [], selected = null, doors = null, camDirty = false, preview = null;
+const SIZE_LABEL = v => v < 22 ? "Small" : v < 34 ? "Medium" : v < 46 ? "Large" : "Very large";
+
+function camSubtitle(c) {
+  const parts = [];
+  if (c.showWhen === "doorbell") parts.push("Doorbell only");
+  else if (c.showWhen === "motion") parts.push("Motion only");
+  else parts.push(c.doorbell.length ? "Motion or doorbell" : "Motion");
+  if (c.button && c.button.enabled && c.button.confirmed) parts.push("button");
+  return parts.join(", ");
 }
+
+async function loadCams(keepId) {
+  const r = await ask("cameras");
+  cams = r.cameras;
+  if (!cams.some(c => c.id === keepId)) keepId = cams.length ? cams[0].id : null;
+  drawCamList(keepId);
+  selectCam(keepId, true);
+}
+
+function drawCamList(activeId) {
+  $("cameraList").replaceChildren(...cams.map(c => {
+    const img = el("img", { class: "thumb", alt: "", "data-picture": c.picture || false });
+    if (c.picture && pictures.has(c.picture)) img.src = pictures.get(c.picture);
+    return el("li", {}, el("button", { type: "button", "aria-current": c.id === activeId ? "true" : "false", onclick: () => selectCam(c.id) },
+      img, el("span", { class: "t" }, el("span", { class: "n" }, c.name), el("span", { class: "s" }, camSubtitle(c)))));
+  }));
+}
+
+
+async function selectCam(id, force) {
+  if (!force && selected && id === selected.id) return;
+  if (!force && camDirty && !confirm("You have changes that aren't saved. Leave them?")) return;
+  stopPreview();
+  selected = cams.find(c => c.id === id) || null;
+  camDirty = false;
+  $("camSaved").textContent = "";
+  for (const [i, b] of [...document.querySelectorAll("#cameraList button")].entries()) b.setAttribute("aria-current", cams[i] && cams[i].id === id ? "true" : "false");
+  $("camEmpty").hidden = !!selected;
+  $("camForm").hidden = !selected;
+  $("camBar").hidden = !selected;
+  if (!selected) return;
+  const c = selected;
+  $("camName").textContent = c.name;
+  $("camRoute").textContent = "Automatic video uses " + c.route + ".";
+  $("showWhen").value = c.showWhen;
+  const hasBell = c.doorbell.length > 0, hasMotion = c.motion.length > 0;
+  $("showWhen").options[0].disabled = !(hasBell && hasMotion);
+  $("showWhen").options[1].disabled = !hasMotion;
+  $("showWhen").options[2].disabled = !hasBell;
+  $("size").value = Math.round(c.height * 100);
+  $("lens").value = Math.round(-c.lensK1 / 0.06);
+  $("videoFrom").value = c.video;
+  $("videoFrom").options[1].disabled = !c.haEntity;
+  $("directUrl").value = c.directUrl || "";
+  $("keepOpen").value = c.hold === "untilMotionStops" ? "motion" : c.holdSeconds >= 60 ? "s60" : "s30";
+  $("keepOpen").options[1].disabled = !c.motionCanEnd;
+  if (!c.motionCanEnd && $("keepOpen").value === "motion") $("keepOpen").value = "s30";
+  $("sensorNote").textContent = sensorLine(c);
+  $("camError").hidden = true;
+  updateDirect();
+  await drawButton();
+  startPreview();
+}
+
+function sensorLine(c) {
+  const n = c.motion.length + c.doorbell.length;
+  if (!n) return "No motion sensor or doorbell is linked, so this camera only pops up from Test pop-up.";
+  let s = "Pops up from " + plural(n, "sensor", "sensors") + " on this camera in Home Assistant.";
+  if (!c.motionCanEnd && c.motion.length) s += " Its motion sensor doesn't report when motion stops, so it stays open for a set time.";
+  return s;
+}
+
+function updateDirect() {
+  const v = $("videoFrom").value;
+  $("directField").hidden = !(v === "direct" && !(selected && selected.unifiAddressKnown && !$("directUrl").value));
+}
+
+async function drawButton() {
+  const c = selected, b = c.button;
+  const on = !!(b && b.enabled && b.confirmed);
+  $("btnOn").checked = on;
+  if (doors === null) {
+    try { doors = await ask("doors"); } catch (err) { doors = []; }
+  }
+  const sel = $("btnDevice");
+  const opts = [el("option", { value: "" }, doors.length ? "Choose a lock or garage door" : "No locks or garage doors found")];
+  for (const d of doors) opts.push(el("option", { value: d.entity }, d.name));
+  if (b && b.entity && !doors.some(d => d.entity === b.entity)) opts.push(el("option", { value: b.entity }, b.entity));
+  sel.replaceChildren(...opts);
+  sel.value = b && b.entity ? b.entity : "";
+  fillAction();
+  // a suggestion found by name: shown, never switched on until the user does it
+  const suggest = b && b.entity && !b.confirmed;
+  $("btnSuggest").hidden = !suggest;
+  if (suggest) $("btnSuggest").textContent = "Suggested: " + (sel.options[sel.selectedIndex] || {}).textContent + ". Check it's the right door, then switch the button on.";
+  btnFieldsState();
+  drawPreviewDoor();
+}
+
+function fillAction() {
+  const e = $("btnDevice").value;
+  const opts = !e ? [el("option", { value: "" }, "Choose a device first")]
+    : e.startsWith("lock.") ? [el("option", { value: "lock.unlock" }, "Unlock")]
+    : [el("option", { value: "cover.open_cover" }, "Open")];
+  $("btnAction").replaceChildren(...opts);
+}
+
+function btnFieldsState() {
+  const on = $("btnOn").checked;
+  $("btnDevice").disabled = !on && !$("btnDevice").value;
+  $("btnAction").disabled = !$("btnDevice").value;
+}
+
+function buttonLabel() {
+  const e = $("btnDevice").value;
+  if (!e) return "";
+  const b = selected.button;
+  if (b && b.entity === e && b.label) return b.label;
+  const name = ($("btnDevice").options[$("btnDevice").selectedIndex] || {}).textContent || "";
+  return e.startsWith("lock.") ? "Unlock Door" : "Open " + (/gate/i.test(name) ? "Gate" : "Garage");
+}
+
+function drawPreviewDoor() {
+  const show = $("btnOn").checked && $("btnDevice").value;
+  $("previewDoor").hidden = !show;
+  $("previewDoor").textContent = buttonLabel();
+}
+
+function formCamera() {
+  const keep = $("keepOpen").value, entity = $("btnDevice").value;
+  const name = ($("btnDevice").options[$("btnDevice").selectedIndex] || {}).textContent || "";
+  return {
+    id: selected.id,
+    showWhen: $("showWhen").value,
+    height: Number($("size").value) / 100,
+    lensK1: -0.06 * Number($("lens").value),
+    lensK2: -0.005 * Number($("lens").value),
+    video: $("videoFrom").value,
+    directUrl: $("directUrl").value.trim() || null,
+    hold: keep === "motion" ? "untilMotionStops" : "seconds",
+    holdSeconds: keep === "s60" ? 60 : 30,
+    button: { enabled: $("btnOn").checked && !!entity, entity: entity, name: name },
+  };
+}
+
+function changed() { camDirty = true; $("camSaved").textContent = ""; }
+for (const id of ["showWhen", "size", "videoFrom", "keepOpen", "directUrl"]) $(id).addEventListener("input", changed);
+$("videoFrom").addEventListener("input", updateDirect);
+$("lens").addEventListener("input", () => { changed(); if (preview) preview.lens(-0.06 * $("lens").value, -0.005 * $("lens").value); });
+$("btnOn").addEventListener("input", () => {
+  changed();
+  if ($("btnOn").checked && !$("btnDevice").value) $("btnDevice").focus();
+  $("btnSuggest").hidden = true;
+  btnFieldsState(); drawPreviewDoor();
+});
+$("btnDevice").addEventListener("input", () => { changed(); fillAction(); btnFieldsState(); drawPreviewDoor(); $("btnSuggest").hidden = true; });
+
+async function saveCam() {
+  $("camError").hidden = true;
+  if ($("btnOn").checked && !$("btnDevice").value) { showCamError("Choose which lock or garage door the button works."); return false; }
+  try {
+    const r = await ask("saveCamera", { camera: formCamera() });
+    cams = r.cameras;
+    camDirty = false;
+    const id = selected.id;
+    drawCamList(id);
+    selected = cams.find(c => c.id === id);
+    await drawButton();
+    $("camSaved").textContent = "Saved";
+    return true;
+  } catch (err) { showCamError(err.message); return false; }
+}
+function showCamError(t) { $("camError").hidden = false; $("camError").textContent = t; }
+$("camSave").addEventListener("click", saveCam);
+$("camTest").addEventListener("click", async () => {
+  $("camError").hidden = true;
+  try { await ask("testCamera", { camera: formCamera() }); $("camSaved").textContent = "Opening a test pop-up..."; }
+  catch (err) { showCamError(err.message); }
+});
+$("camRemove").addEventListener("click", async () => {
+  if (!confirm("Remove " + selected.name + "? It stops popping up. You can add it again from Add cameras.")) return;
+  stopPreview();
+  const r = await ask("removeCamera", { id: selected.id });
+  camDirty = false;
+  state.cameras = r.cameras;
+  cams = r.cameras;
+  loadCams(null);
+});
 $("openChoose").addEventListener("click", () => { location.hash = "choose"; });
+
+// --- live preview: Home Assistant WebRTC. A camera whose live view wakes it (a Ring doorbell) waits for a click. ---
+function startPreview() {
+  const c = selected;
+  $("previewPic").removeAttribute("src");
+  $("previewPic").setAttribute("data-picture", c.picture || "");
+  if (c.picture && pictures.has(c.picture)) $("previewPic").src = pictures.get(c.picture);
+  $("previewLive").hidden = true;
+  $("previewVideo").hidden = true;
+  const canLive = !!c.haEntity && state.haStatus !== "refused";
+  const autoLive = canLive && c.picture === c.haEntity;
+  $("previewWatch").hidden = !canLive || autoLive;
+  $("previewNote").textContent = !c.haEntity ? (c.picture ? "" : "Preview needs Home Assistant. Use Test pop-up to see it.") : c.picture ? "" : "Click Watch live to see this camera.";
+  $("previewNote").hidden = !$("previewNote").textContent;
+  if (autoLive) watchLive();
+}
+
+async function watchLive() {
+  stopPreview();
+  const c = selected;
+  $("previewWatch").hidden = true;
+  $("previewNote").hidden = false;
+  $("previewNote").textContent = $("previewPic").src ? "" : "Connecting...";
+  const v = $("previewVideo"), canvas = $("previewCanvas");
+  v.hidden = false;
+  preview = CameraVideo.create(v, canvas, m => {
+    if (m.frame) { $("previewLive").hidden = false; $("previewNote").hidden = true; $("previewPic").removeAttribute("src"); }
+    else if (m.error || m.state === "failed") previewFailed(m.error || "the connection failed");
+    else if (!m.state) ask("preview", { msg: m }).catch(() => { });
+  });
+  preview.lens(-0.06 * $("lens").value, -0.005 * $("lens").value);
+  preview.entity = c.haEntity;
+  try { await ask("previewStart", { entity: c.haEntity }); }
+  catch (err) { previewFailed(err.message); }
+}
+
+function previewFailed(why) {
+  stopPreview();
+  $("previewNote").hidden = false;
+  $("previewNote").textContent = "Live preview didn't start (" + why + ").";
+  $("previewWatch").hidden = !(selected && selected.haEntity);
+  $("previewWatch").textContent = "Try again";
+}
+
+function stopPreview() {
+  if (!preview) return;
+  preview.stop();
+  preview = null;
+  $("previewLive").hidden = true;
+  $("previewVideo").hidden = true;
+  ask("previewStop").catch(() => { });
+}
+$("previewWatch").addEventListener("click", watchLive);
+
+// ---------- Pop-ups ----------
+const SPOT_NAMES = { "-1": "Top", "0": "Middle", "1": "Bottom" }, SIDE_NAMES = { "-1": "left", "0": "", "1": "right" };
+function spotName(side, end) {
+  if (side === 0 && end === 0) return "Centre";
+  if (side === 0) return SPOT_NAMES[end] + " centre";
+  if (end === 0) return "Middle " + SIDE_NAMES[side];
+  return SPOT_NAMES[end] + " " + SIDE_NAMES[side];
+}
+function drawPopups(p) {
+  const spots = [];
+  for (const end of [-1, 0, 1]) for (const side of [-1, 0, 1]) {
+    const on = p.side === side && p.end === end;
+    spots.push(el("button", { type: "button", "aria-label": spotName(side, end), "aria-pressed": on ? "true" : "false",
+      onclick: async () => drawPopups(await ask("setPopups", { side, end })) }));
+  }
+  $("spots").replaceChildren(...spots);
+  $("spotName").textContent = spotName(p.side, p.end) + (p.custom ? " (where you dragged it)" : "");
+  $("monitor").replaceChildren(...p.monitors.map(m => el("option", { value: m.id }, m.label)));
+  $("monitor").value = p.monitor;
+  $("monitor").disabled = p.monitors.length < 2;
+  $("startup").checked = p.startup;
+  $("startup").disabled = !p.canStartup;
+  $("startupNote").textContent = p.canStartup ? "Opens quietly by the clock when you sign in." : "Not available in this test copy.";
+  $("paused").checked = p.paused;
+  $("updates").checked = p.updates;
+}
+async function loadPopups() { drawPopups(await ask("popups")); }
+$("monitor").addEventListener("input", async () => drawPopups(await ask("setPopups", { monitor: $("monitor").value })));
+for (const k of ["startup", "paused", "updates"]) $(k).addEventListener("input", async () => drawPopups(await ask("setPopups", { [k]: $(k).checked })));
+$("resetSizes").addEventListener("click", async () => { await ask("setPopups", { resetSizes: true }); $("resetSizes").textContent = "Sizes reset"; });
 
 // ---------- start ----------
 (async () => {

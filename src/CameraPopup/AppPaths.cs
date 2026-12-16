@@ -4,6 +4,7 @@ static class AppPaths
 {
     // Settings, token and logs live beside the program, as in earlier versions. "--data <folder>" points elsewhere (used for testing).
     public static string Data { get; set; } = AppContext.BaseDirectory;
+    public static bool TestCopy { get; set; }   // started with --data: leaves Windows start-up settings alone
     public static string Program => AppContext.BaseDirectory;
     public static string Ui => Path.Combine(AppContext.BaseDirectory, "ui");
     public static string SettingsFile => Path.Combine(Data, "settings.json");

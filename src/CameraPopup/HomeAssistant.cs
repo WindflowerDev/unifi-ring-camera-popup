@@ -91,6 +91,24 @@ sealed class HaConnection : IAsyncDisposable
         }
     }
 
+    // For conversations with several answers (live video set-up, subscriptions): send, then read with Next
+    public async Task<int> Send(JsonObject command, CancellationToken ct)
+    {
+        await sending.WaitAsync(ct);
+        try
+        {
+            int id = ++lastId;
+            command["id"] = id;
+            await SendRaw(command.ToJsonString(), ct);
+            return id;
+        }
+        finally { sending.Release(); }
+    }
+
+    public Task<JsonNode?> Next(CancellationToken ct) => Receive(ct);
+
+    public void Abort() { try { ws.Abort(); } catch { } }
+
     Task SendRaw(string s, CancellationToken ct) =>
         ws.SendAsync(Encoding.UTF8.GetBytes(s), WebSocketMessageType.Text, true, ct);
 
