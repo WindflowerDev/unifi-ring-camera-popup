@@ -88,6 +88,7 @@ sealed class ActionButton : OverlayForm
     string text = "";
     Color back = Color.Empty;
     bool hot, usable;
+    Point? downAt;   // where a left press began on the button
     public event Action? Pressed;
 
     public ActionButton() : base(true, 2)
@@ -96,7 +97,16 @@ sealed class ActionButton : OverlayForm
         Font = new Font("Segoe UI Semibold", 10f);
         MouseEnter += (_, _) => { hot = true; Invalidate(); };
         MouseLeave += (_, _) => { hot = false; Invalidate(); };
-        MouseDown += (_, e) => { if (e.Button == MouseButtons.Left && usable) Pressed?.Invoke(); };
+        // Acts only on a real click: pressed and released on the button without moving.
+        // Grabbing it to drag the pop-up does nothing (acting on mouse-down opened a door during a drag).
+        MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) downAt = e.Location; };
+        MouseMove += (_, e) => { if (downAt is Point d && (Math.Abs(e.X - d.X) > 4 || Math.Abs(e.Y - d.Y) > 4)) downAt = null; };
+        MouseUp += (_, e) =>
+        {
+            bool click = e.Button == MouseButtons.Left && downAt != null && ClientRectangle.Contains(e.Location);
+            downAt = null;
+            if (click && usable) Pressed?.Invoke();
+        };
     }
 
     // One size for every wording, so the button never moves or stretches when its text changes
