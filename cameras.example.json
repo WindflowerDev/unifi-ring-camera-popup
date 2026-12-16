@@ -1,0 +1,21 @@
+{
+  "homeAssistant": "ws://homeassistant.local:8123/api/websocket",
+  "seconds": 30,
+  "autoUpdate": false,
+  "cameras": [
+    {
+      "name": "Front Door",
+      "stream": "rtsp://homeassistant.local:8554/front_door",
+      "triggers": ["binary_sensor.front_door_motion", "binary_sensor.front_door_ding"],
+      "lensK1": -0.24, "lensK2": -0.02,
+      "aspect": 1.0, "height": 0.36, "priority": 2, "startupSeconds": 4
+    },
+    {
+      "name": "Driveway",
+      "stream": "rtsps://192.168.1.1:7441/YOUR_STREAM_ID",
+      "triggers": ["binary_sensor.driveway_motion"],
+      "untilMotionStops": true,
+      "aspect": 1.7778, "height": 0.25, "priority": 1, "startupSeconds": 1
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+# private: your camera addresses and Home Assistant token
+cameras.json
+token.dat
+# built or written by the app
+*.exe
+*.log
+*.log.old
+selftest*
+updates-off
+startup-off
+position.json
