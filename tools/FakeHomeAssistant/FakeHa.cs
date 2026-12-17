@@ -65,6 +65,8 @@ public sealed class FakeHa : IDisposable
                 ctx.Response.Close();
                 return;
             }
+            // the pretend talking doorbell page and the messages it swaps with the camera's WebRTC offer
+            if (path.StartsWith("/fake/") && await Relay(ctx, path)) return;
             if (path.StartsWith("/api/camera_proxy/"))
             {
                 string auth = ctx.Request.Headers["Authorization"] ?? "";
@@ -84,6 +86,90 @@ public sealed class FakeHa : IDisposable
         }
         catch (Exception ex) { Log?.Invoke("error: " + ex.Message); }
     }
+
+    // ---------- pretend talking doorbell (for the Talk button) ----------
+    string? relayOffer;
+    int relaySeq;
+    readonly List<JsonNode> relayCandidates = new();
+    TaskCompletionSource<string>? relayAnswer;
+    public string Heard = "";   // what the doorbell page last reported receiving
+
+    async Task<bool> Relay(HttpListenerContext ctx, string path)
+    {
+        string? body = null;
+        if (ctx.Request.HasEntityBody) using (StreamReader r = new(ctx.Request.InputStream)) body = await r.ReadToEndAsync();
+        string reply, type = "application/json";
+        switch (path)
+        {
+            case "/fake/doorbell.html": reply = DoorbellPage; type = "text/html"; break;
+            case "/fake/offer":
+                lock (relayCandidates) reply = new JsonObject { ["seq"] = relaySeq, ["offer"] = relayOffer }.ToJsonString();
+                break;
+            case "/fake/candidates":
+                int from = int.TryParse(ctx.Request.QueryString["from"], out int f) ? f : 0;
+                lock (relayCandidates) reply = new JsonArray(relayCandidates.Skip(from).Select(c => c.DeepClone()).ToArray()).ToJsonString();
+                break;
+            case "/fake/answer":
+                relayAnswer?.TrySetResult(body ?? "");
+                Log?.Invoke("pretend doorbell answered");
+                reply = "{}";
+                break;
+            case "/fake/heard":
+                if (body != Heard) Log?.Invoke("pretend doorbell: " + body);
+                Heard = body ?? "";
+                reply = "{}";
+                break;
+            default: return false;
+        }
+        byte[] b = Encoding.UTF8.GetBytes(reply);
+        ctx.Response.ContentType = type;
+        await ctx.Response.OutputStream.WriteAsync(b);
+        ctx.Response.Close();
+        return true;
+    }
+
+    // Plays the doorbell: sends moving video and silent sound, and reports whether sound comes back from the pop-up
+    const string DoorbellPage = """
+    <!doctype html><meta charset="utf-8"><title>Pretend doorbell</title>
+    <body style="font:14px sans-serif;margin:16px"><h3>Pretend talking doorbell (test only)</h3><p id="s">Waiting for a pop-up…</p><canvas id="c" width="640" height="640" style="width:160px"></canvas>
+    <script>
+    const s = document.getElementById("s"), cv = document.getElementById("c"), g = cv.getContext("2d");
+    let seq = -1, pc = null, got = 0, t = 0;
+    setInterval(() => { t++; g.fillStyle = "#3a4450"; g.fillRect(0, 0, 640, 640); g.fillStyle = "#5b3d2a"; g.fillRect(220, 120 + (t % 40), 200, 340); }, 40);
+    const ac = new AudioContext(), osc = ac.createOscillator(), quiet = ac.createGain(), out = ac.createMediaStreamDestination();
+    quiet.gain.value = 0; osc.connect(quiet); quiet.connect(out); osc.start();
+    async function poll() {
+      const o = await (await fetch("/fake/offer")).json();
+      if (o.offer && o.seq !== seq) { seq = o.seq; await answer(o.offer); }
+      if (pc) {
+        const cs = await (await fetch("/fake/candidates?from=" + got)).json();
+        for (const c of cs) { got++; try { await pc.addIceCandidate(c); } catch (x) { } }
+      }
+    }
+    async function answer(offer) {
+      if (pc) pc.close();
+      got = 0;
+      pc = new RTCPeerConnection();
+      pc.addTrack(cv.captureStream(25).getVideoTracks()[0]);
+      pc.addTrack(out.stream.getAudioTracks()[0]);
+      await pc.setRemoteDescription({ type: "offer", sdp: offer });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await new Promise(r => { if (pc.iceGatheringState === "complete") r(); pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r(); setTimeout(r, 2000); });
+      await fetch("/fake/answer", { method: "POST", body: pc.localDescription.sdp });
+      s.textContent = "Answered a pop-up";
+    }
+    async function report() {
+      if (!pc) return;
+      let bytes = 0, packets = 0, level = 0;
+      (await pc.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "audio") { bytes = r.bytesReceived; packets = r.packetsReceived; level = r.audioLevel || 0; } });
+      const line = "connection " + pc.connectionState + ", sound from the pop-up: " + packets + " packets, " + bytes + " bytes, level " + level.toFixed(3);
+      s.textContent = line;
+      fetch("/fake/heard", { method: "POST", body: line });
+    }
+    setInterval(() => poll().catch(() => { }), 500);
+    setInterval(() => report().catch(() => { }), 2000);
+    </script>
+    """;
 
     async Task Talk(WebSocket ws)
     {
@@ -137,11 +223,35 @@ public sealed class FakeHa : IDisposable
                 case "config/area_registry/list": result = new JsonArray(); break;
                 case "camera/capabilities":
                     string e = (string?)m["entity_id"] ?? "";
-                    result = new JsonObject { ["frontend_stream_types"] = new JsonArray(Data.Streams(e).Select(s => (JsonNode)s).ToArray()) };
+                    result = new JsonObject
+                    {
+                        ["frontend_stream_types"] = new JsonArray(Data.Streams(e).Select(s => (JsonNode)s).ToArray()),
+                        ["two_way_audio"] = e == "camera.porch_live_view",   // like a Ring doorbell with Labs two-way audio on
+                    };
                     break;
                 case "ping":
                     await Send(new JsonObject { ["id"] = id, ["type"] = "pong" });
                     continue;
+                case "camera/webrtc/offer" when (string?)m["entity_id"] == "camera.porch_live_view":
+                    // the pretend talking doorbell: the page at /fake/doorbell.html answers, if it's open
+                    await Send(new JsonObject { ["id"] = id, ["type"] = "result", ["success"] = true, ["result"] = null });
+                    await Send(new JsonObject { ["id"] = id, ["type"] = "event", ["event"] = new JsonObject { ["type"] = "session", ["session_id"] = "pretend-1" } });
+                    TaskCompletionSource<string> answer = new();
+                    lock (relayCandidates) { relayOffer = (string?)m["offer"]; relaySeq++; relayCandidates.Clear(); relayAnswer = answer; }
+                    Log?.Invoke("WebRTC offer for the pretend doorbell (" + ((string?)m["offer"] ?? "").Split('\n').Count(l => l.StartsWith("a=sendrecv")) + " line(s) both ways)");
+                    int offerId = id;
+                    _ = Task.Run(async () =>
+                    {
+                        Task done = await Task.WhenAny(answer.Task, Task.Delay(15000));
+                        await Send(done == answer.Task
+                            ? new JsonObject { ["id"] = offerId, ["type"] = "event", ["event"] = new JsonObject { ["type"] = "answer", ["answer"] = answer.Task.Result } }
+                            : new JsonObject { ["id"] = offerId, ["type"] = "event", ["event"] = new JsonObject { ["type"] = "error", ["message"] = "the pretend doorbell page isn't open" } });
+                    });
+                    continue;
+                case "camera/webrtc/candidate":
+                    lock (relayCandidates) relayCandidates.Add(m["candidate"]!.DeepClone());
+                    result = new JsonObject();
+                    break;
                 case "call_service":
                     string call = (string?)m["domain"] + "." + (string?)m["service"] + " " + m["target"]?.ToJsonString();
                     lock (ServiceCalls) ServiceCalls.Add(call);

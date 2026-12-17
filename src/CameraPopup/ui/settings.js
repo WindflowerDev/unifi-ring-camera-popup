@@ -322,6 +322,29 @@ async function selectCam(id, force) {
   updateDirect();
   await drawButton();
   startPreview();
+  drawTalk();
+}
+
+const talkHelp = "Click Talk on the video to speak through the camera, and click again to stop. Your microphone is used only while the button is yellow.";
+
+// The Talk switch can be turned on only when Home Assistant offers two-way audio for this camera
+async function drawTalk() {
+  const c = selected;
+  $("talkOn").checked = !!c.talk;
+  $("talkOn").disabled = true;
+  $("talkNote").textContent = c.haEntity ? "Checking whether Home Assistant can talk through this camera…" : "Talking needs a camera linked in Home Assistant.";
+  if (!c.haEntity) return;
+  let supported = false;
+  try { supported = (await ask("talkSupport", { entity: c.haEntity })).supported; } catch (err) { }
+  if (selected !== c) return;
+  $("talkOn").disabled = !supported && !c.talk;
+  $("talkNote").textContent = supported ? talkHelp + talkRouteNote()
+    : "Home Assistant doesn't offer talking for this camera yet. For a Ring doorbell, turn on Two-way audio in Home Assistant under Settings, System, Labs, then open this camera again.";
+}
+
+function talkRouteNote() {
+  const v = $("videoFrom").value;
+  return v === "direct" || (v === "automatic" && selected.route.startsWith("UniFi")) ? " Talk appears only when the video comes through Home Assistant." : "";
 }
 
 function sensorLine(c) {
@@ -402,11 +425,12 @@ function formCamera() {
     hold: keep === "motion" ? "untilMotionStops" : "seconds",
     holdSeconds: keep === "s60" ? 60 : 30,
     button: { enabled: $("btnOn").checked && !!entity, entity: entity, name: name },
+    talk: $("talkOn").checked,
   };
 }
 
 function changed() { camDirty = true; $("camSaved").textContent = ""; }
-for (const id of ["showWhen", "size", "videoFrom", "keepOpen", "directUrl"]) $(id).addEventListener("input", changed);
+for (const id of ["showWhen", "size", "videoFrom", "keepOpen", "directUrl", "talkOn"]) $(id).addEventListener("input", changed);
 $("videoFrom").addEventListener("input", updateDirect);
 $("lens").addEventListener("input", () => { changed(); if (preview) preview.lens(-0.06 * $("lens").value, -0.005 * $("lens").value); });
 $("btnOn").addEventListener("input", () => {

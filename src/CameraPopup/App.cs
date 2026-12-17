@@ -280,6 +280,8 @@ sealed class TrayApp : ApplicationContext, IAppControl
         ButtonSettings? b = ActiveButton(c);
         if (b != null) popup.DoorTexts = new[] { b.Label, b.Busy, b.Done, "That didn't work", "Not connected", "Device not found" };
         popup.Door.Pressed += () => { if (mine == popup) PressDoor(); };
+        popup.TalkButton.Pressed += () => { if (mine == popup) PressTalk(); };
+        talkProblem = null;
         doorStep = 0;
         popup.Place(SpotFor(c));
         popup.Show();
@@ -304,7 +306,7 @@ sealed class TrayApp : ApplicationContext, IAppControl
         void Ha()
         {
             if (c.HaEntity == null || web == null || token == null) return;
-            list.Add(p => new WebRtcVideo(p.Video, web, token, c.HaEntity, c.LensK1, c.LensK2));
+            list.Add(p => new WebRtcVideo(p.Video, web, token, c.HaEntity, c.LensK1, c.LensK2, c.Talk));
             list.Add(p => new HlsVideo(p.Video, web, token, c.HaEntity, c.LensK1, c.LensK2, log));
         }
         switch (c.Video)
@@ -372,10 +374,11 @@ sealed class TrayApp : ApplicationContext, IAppControl
             hideAt = DateTime.Now.AddSeconds(HoldSeconds(current));   // the full time, counted from when it can be seen
         }
         if (popup.Revealed && testHooks) TestHook();
-        if (popup.Revealed) { UpdateDoor(); popup.UpdateCloseButton(forceX); }
+        if (popup.Revealed) { UpdateDoor(); UpdateTalk(); popup.UpdateCloseButton(forceX); }
         if (oldPopup != null)
         {
             if (oldPopup.Door.Visible) oldPopup.Door.Hide();
+            if (oldPopup.TalkButton.Visible) oldPopup.TalkButton.Hide();
             oldPopup.UpdateCloseButton(false);
         }
     }
@@ -387,6 +390,8 @@ sealed class TrayApp : ApplicationContext, IAppControl
     {
         string f = Path.Combine(AppPaths.Data, "test-press");
         if (File.Exists(Path.Combine(AppPaths.Data, "test-show"))) forceX = true;
+        string tt = Path.Combine(AppPaths.Data, "test-talk");
+        if (File.Exists(tt)) { File.Delete(tt); forceX = true; talkShown = DateTime.MinValue; AppPaths.Log("Test: pressing Talk"); PressTalk(); }
         if (!File.Exists(f)) return;
         File.Delete(f);
         forceX = true;
@@ -476,10 +481,56 @@ sealed class TrayApp : ApplicationContext, IAppControl
 
         Rectangle v = popup.Bounds;
         bool want = forceX || doorStep != 0 || v.Contains(Cursor.Position);
-        Rectangle spot = popup.Door.Spot(popup.DoorTexts!, v);
+        Rectangle spot = popup.ButtonSpots().door;
         if (want && !popup.Door.Visible) { doorShown = DateTime.Now; popup.Door.Appear(spot); }
         else if (want && popup.Door.Bounds != spot) popup.Door.Bounds = spot;
         else if (!want && popup.Door.Visible) popup.Door.Hide();
+    }
+
+    // ---------- Talk: click to talk through the camera, click again to stop ----------
+    DateTime talkSince, talkShown, talkProblemAt;
+    string? talkProblem;
+
+    // Only Home Assistant's live video can talk, and only for a camera with Talk switched on
+    WebRtcVideo? TalkVideo => video is WebRtcVideo w && w.CanTalk && w.Live ? w : null;
+
+    void PressTalk()
+    {
+        WebRtcVideo? w = TalkVideo;
+        if (w == null || current == null) return;
+        if ((DateTime.Now - talkShown).TotalSeconds < 0.5) return;   // a click already on its way when the button appeared
+        if (w.Talking) { w.Talk(false); AppPaths.Log(current.Name + ": talking stopped"); }
+        else { talkSince = DateTime.Now; w.Talk(true); AppPaths.Log(current.Name + ": talking started"); }
+    }
+
+    void UpdateTalk()
+    {
+        if (popup == null || current == null) return;
+        WebRtcVideo? w = TalkVideo;
+        popup.HasTalk = w != null;
+        if (w == null) { if (popup.TalkButton.Visible) popup.TalkButton.Hide(); return; }
+        if (w.TalkProblem != talkProblem)
+        {
+            talkProblem = w.TalkProblem;
+            talkProblemAt = DateTime.Now;
+            if (talkProblem != null) AppPaths.Log(current.Name + ": Talk didn't work: " + talkProblem);
+        }
+        if (w.Talking)
+        {
+            if ((DateTime.Now - talkSince).TotalMinutes >= 5) { w.Talk(false); AppPaths.Log(current.Name + ": talking stopped after 5 minutes"); }
+            DateTime keep = DateTime.Now.AddSeconds(10);   // stays open while talking
+            if (hideAt < keep) hideAt = keep;
+        }
+        bool problem = talkProblem != null && (DateTime.Now - talkProblemAt).TotalSeconds < 4;
+        if (problem) popup.TalkButton.Set(talkProblem is "NotFoundError" or "NotAllowedError" or "NotReadableError" ? "No microphone" : "Talk didn't work", Color.FromArgb(120, 30, 30), true);
+        else if (w.Talking) popup.TalkButton.Set("Talking", Color.FromArgb(255, 214, 10), true, Color.FromArgb(58, 47, 0));
+        else popup.TalkButton.Set("Talk", Color.FromArgb(32, 32, 32), true);
+
+        bool want = forceX || w.Talking || problem || popup.Bounds.Contains(Cursor.Position);
+        Rectangle spot = popup.ButtonSpots().talk;
+        if (want && !popup.TalkButton.Visible) { talkShown = DateTime.Now; popup.TalkButton.Appear(spot); }
+        else if (want && popup.TalkButton.Bounds != spot) popup.TalkButton.Bounds = spot;
+        else if (!want && popup.TalkButton.Visible) popup.TalkButton.Hide();
     }
 
     // ---------- where the pop-up goes (position.json, as in 1.1): one place for all cameras, a size for each ----------

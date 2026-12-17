@@ -138,6 +138,7 @@ class CameraSettings
     public double LensK1 { get; set; }
     public double LensK2 { get; set; }
     public ButtonSettings? Button { get; set; }
+    public bool Talk { get; set; }                  // Talk button on the pop-up (Home Assistant two-way audio)
 
     public static string MakeId(string name)
     {

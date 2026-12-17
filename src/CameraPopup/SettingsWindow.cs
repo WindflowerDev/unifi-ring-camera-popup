@@ -93,6 +93,7 @@ sealed class SettingsWindow : Form
                 "openHa" => OpenHa(),
                 "cameras" => Cameras(),
                 "doors" => await Doors(),
+                "talkSupport" => await TalkSupport((string?)m!["entity"] ?? ""),
                 "saveCamera" => SaveCamera(m!["camera"]!),
                 "removeCamera" => RemoveCamera((string?)m!["id"] ?? ""),
                 "testCamera" => TestCamera(m!["camera"]!),
@@ -384,6 +385,18 @@ sealed class SettingsWindow : Form
             .ToArray());
     }
 
+    // Whether Home Assistant offers two-way audio for this camera (for Ring, its Labs "Two-way audio" switch must be on)
+    async Task<JsonNode?> TalkSupport(string entity)
+    {
+        string? token = Secrets.Read(Secrets.HomeAssistantFile);
+        if (settings.HomeAssistant == null || token == null || !settings.Cameras.Any(c => c.HaEntity == entity)) return new JsonObject { ["supported"] = false };
+        await using HaConnection c = await HaConnection.Open(new Uri(settings.HomeAssistant), token, closing.Token);
+        JsonNode? r;
+        try { r = await c.Ask(new JsonObject { ["type"] = "camera/capabilities", ["entity_id"] = entity }, closing.Token); }
+        catch (HaCommandException) { return new JsonObject { ["supported"] = false }; }
+        return new JsonObject { ["supported"] = (bool?)r?["two_way_audio"] == true };
+    }
+
     // Reads the editable parts of a camera from the page. Everything else stays as it was.
     CameraSettings Edited(JsonNode n, out CameraSettings original)
     {
@@ -417,6 +430,7 @@ sealed class SettingsWindow : Form
             c.Button = nb;
         }
         else if (c.Button != null) c.Button.Enabled = false;
+        c.Talk = p.Talk && c.HaEntity != null;
         return c;
     }
 

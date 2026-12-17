@@ -124,7 +124,7 @@ sealed class WebRtcSignal : IDisposable
         this.web = web; this.token = token; this.entity = entity; this.toPage = toPage; this.failed = failed;
     }
 
-    public async Task Begin(double k1, double k2)
+    public async Task Begin(double k1, double k2, bool talk = false)
     {
         try
         {
@@ -132,7 +132,7 @@ sealed class WebRtcSignal : IDisposable
             JsonNode? cfg = null;
             try { cfg = (await c.Ask(new JsonObject { ["type"] = "camera/webrtc/get_client_config", ["entity_id"] = entity }, stop.Token))?["configuration"]; }
             catch (HaCommandException) { }
-            toPage(new JsonObject { ["start"] = new JsonObject { ["config"] = cfg?.DeepClone() ?? new JsonObject(), ["k1"] = k1, ["k2"] = k2 } });
+            toPage(new JsonObject { ["start"] = new JsonObject { ["config"] = cfg?.DeepClone() ?? new JsonObject(), ["k1"] = k1, ["k2"] = k2, ["talk"] = talk } });
         }
         catch (Exception ex) { failed(ex is TokenRefusedException ? "Home Assistant refused the token" : ex.GetBaseException().Message); }
     }
@@ -195,9 +195,11 @@ static class WebViews
 
     // One browser engine for the whole app, started early so pop-ups open sooner
     public static Task<CoreWebView2Environment> Environment() =>
-        env ??= CoreWebView2Environment.CreateAsync(null, Path.Combine(AppPaths.Data, "WebView2"));
+        // Sound may play without a click inside the page: a pop-up never gets one, and its sound is muted unless talking
+        env ??= CoreWebView2Environment.CreateAsync(null, Path.Combine(AppPaths.Data, "WebView2"),
+            new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
 
-    public static void Lock(CoreWebView2 w, string page)
+    public static void Lock(CoreWebView2 w, string page, bool microphone = false)
     {
         CoreWebView2Settings s = w.Settings;
         s.AreDevToolsEnabled = System.Environment.GetEnvironmentVariable("CAMERAPOPUP_DEVTOOLS") == "1";
@@ -208,7 +210,16 @@ static class WebViews
         w.SetVirtualHostNameToFolderMapping("settings.camerapopup", AppPaths.Ui, CoreWebView2HostResourceAccessKind.DenyCors);
         w.NewWindowRequested += (_, e) => e.Handled = true;
         w.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://settings.camerapopup/") && e.Uri != "about:blank") e.Cancel = true; };
-        w.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+        // Forget any microphone answer the engine kept from before, so the handler below always decides
+        _ = w.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, "https://settings.camerapopup", CoreWebView2PermissionState.Default);
+        // Everything is refused, except the microphone for a pop-up whose camera has Talk switched on
+        w.PermissionRequested += (_, e) =>
+        {
+            bool allow = microphone && e.PermissionKind == CoreWebView2PermissionKind.Microphone && e.Uri.StartsWith("https://settings.camerapopup/");
+            e.State = allow ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+            e.SavesInProfile = false;   // asked fresh each time, so an old answer is never reused
+            if (e.PermissionKind == CoreWebView2PermissionKind.Microphone) AppPaths.Log("Microphone " + (allow ? "allowed" : "refused") + " for " + page);
+        };
     }
 }
 
@@ -225,10 +236,22 @@ sealed class WebRtcVideo : IVideo
     public string Kind => "Home Assistant WebRTC";
     public bool Live { get; private set; }
     public string? Failure { get; private set; }
+    public readonly bool CanTalk;                      // Talk is switched on for this camera
+    public bool Talking { get; private set; }
+    public string? TalkProblem { get; private set; }   // why the last Talk click didn't work
+    public event Action? TalkChanged;
 
-    public WebRtcVideo(Control host, Uri web, string token, string entity, double k1, double k2)
+    public WebRtcVideo(Control host, Uri web, string token, string entity, double k1, double k2, bool talk = false)
     {
-        this.host = host; this.web = web; this.token = token; this.entity = entity; this.k1 = k1; this.k2 = k2;
+        this.host = host; this.web = web; this.token = token; this.entity = entity; this.k1 = k1; this.k2 = k2; CanTalk = talk;
+    }
+
+    // Opens or closes the microphone; the page answers with "talking" or "talkError"
+    public void Talk(bool on)
+    {
+        if (!CanTalk || disposed || view?.CoreWebView2 == null) return;
+        TalkProblem = null;
+        view.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["talk"] = on }.ToJsonString());
     }
 
     public async void Start()
@@ -239,7 +262,7 @@ sealed class WebRtcVideo : IVideo
             host.Controls.Add(view);
             await view.EnsureCoreWebView2Async(await WebViews.Environment());
             if (disposed) return;
-            WebViews.Lock(view.CoreWebView2, "video");
+            WebViews.Lock(view.CoreWebView2, "video", CanTalk);
             signal = new WebRtcSignal(web, token, entity,
                 m => host.BeginInvoke(() => { if (!disposed) view.CoreWebView2?.PostWebMessageAsJson(m.ToJsonString()); }),
                 why => host.BeginInvoke(() => Failure ??= why));
@@ -248,9 +271,11 @@ sealed class WebRtcVideo : IVideo
                 JsonNode? m = JsonNode.Parse(e.WebMessageAsJson);
                 if (m == null || disposed) return;
                 if (m["frame"] != null) Live = true;
+                else if (m["talking"] is JsonNode t) { Talking = (bool)t; TalkChanged?.Invoke(); }
+                else if ((string?)m["talkError"] is string te) { Talking = false; TalkProblem = te; TalkChanged?.Invoke(); }
                 else if ((string?)m["error"] is string err) Failure ??= err;
                 else if ((string?)m["state"] == "failed") Failure ??= "the connection failed";
-                else if (m["ready"] != null) await signal.Begin(k1, k2);
+                else if (m["ready"] != null) await signal.Begin(k1, k2, CanTalk);
                 else await signal.FromPage(m);
             };
             view.CoreWebView2.Navigate("https://settings.camerapopup/video.html");

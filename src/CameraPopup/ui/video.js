@@ -48,19 +48,25 @@ const CameraVideo = (() => {
 
   // post: sends a message to the app. Returns { message(m), lens(k1,k2), stop() }
   function create(video, canvas, post) {
-    let pc = null, lens = null, firstFrame = false;
+    let pc = null, lens = null, firstFrame = false, voice = null, mic = null;
     function useLens(k1, k2) {
       const on = k1 !== 0 || k2 !== 0;
       if (on && !lens) lens = lensCanvas(video, canvas);
       if (lens) lens.set(k1, k2);
       canvas.hidden = !on || !lens;   // drawn over the video, which stays playing underneath
     }
-    async function start(config, k1, k2) {
+    async function start(config, k1, k2, talk) {
       useLens(k1, k2);
       pc = new RTCPeerConnection(config || {});
       pc.addTransceiver("video", { direction: "recvonly" });
-      pc.addTransceiver("audio", { direction: "recvonly" });
-      pc.ontrack = e => { if (e.track.kind === "video" && !video.srcObject) video.srcObject = e.streams[0] || new MediaStream([e.track]); };
+      // With talking on, the audio line is offered both ways but nothing is sent until Talk is clicked:
+      // the microphone is opened only then, and closed again when talking stops.
+      if (talk) voice = pc.addTransceiver("audio", { direction: "sendrecv" });
+      else pc.addTransceiver("audio", { direction: "recvonly" });
+      pc.ontrack = e => {
+        if (!video.srcObject) video.srcObject = new MediaStream();
+        video.srcObject.addTrack(e.track);   // the camera's sound stays muted unless talking
+      };
       pc.onicecandidate = e => { if (e.candidate) post({ candidate: e.candidate.toJSON() }); };
       pc.onconnectionstatechange = () => post({ state: pc.connectionState });
       video.requestVideoFrameCallback((now, meta) => { if (!firstFrame) { firstFrame = true; post({ frame: meta.width + "x" + meta.height }); } });
@@ -68,10 +74,28 @@ const CameraVideo = (() => {
       await pc.setLocalDescription(offer);
       post({ offer: offer.sdp });
     }
+    async function setTalk(on) {
+      if (!voice) throw new Error("talking isn't switched on for this camera");
+      if (on) {
+        if (!mic) mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        await voice.sender.replaceTrack(mic.getAudioTracks()[0]);
+        video.muted = false;
+        video.play().catch(() => { });
+      } else {
+        await voice.sender.replaceTrack(null);
+        if (mic) { mic.getTracks().forEach(t => t.stop()); mic = null; }
+        video.muted = true;
+      }
+      post({ talking: on });
+    }
     return {
       async message(m) {
         try {
-          if (m.start) await start(m.start.config, m.start.k1 || 0, m.start.k2 || 0);
+          if (m.start) await start(m.start.config, m.start.k1 || 0, m.start.k2 || 0, !!m.start.talk);
+          else if (m.talk !== undefined) {
+            try { await setTalk(!!m.talk); }
+            catch (x) { try { await setTalk(false); } catch (y) { } post({ talkError: String(x && x.name || x) }); }
+          }
           else if (m.answer && pc) await pc.setRemoteDescription({ type: "answer", sdp: m.answer });
           else if (m.candidate && pc) { try { await pc.addIceCandidate(m.candidate); } catch (x) { } }
           else if (m.lens) useLens(m.lens.k1, m.lens.k2);
@@ -79,7 +103,9 @@ const CameraVideo = (() => {
       },
       lens: useLens,
       stop() {
+        if (mic) { mic.getTracks().forEach(t => t.stop()); mic = null; }
         if (pc) { pc.close(); pc = null; }
+        voice = null;
         if (lens) { lens.stop(); lens = null; }
         video.srcObject = null;
       },

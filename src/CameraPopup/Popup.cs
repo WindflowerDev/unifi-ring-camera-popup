@@ -110,19 +110,22 @@ sealed class ActionButton : OverlayForm
     }
 
     // One size for every wording, so the button never moves or stretches when its text changes
-    public Rectangle Spot(string[] wordings, Rectangle video)
+    public int WidthFor(string[] wordings)
     {
-        int h = Font.Height + 18, w = 0;
+        int w = 0;
         foreach (string t in wordings) w = Math.Max(w, TextRenderer.MeasureText(t, Font).Width + 36);
-        w = Math.Min(video.Width - 20, w);
-        w += (video.Width - w) % 2;   // keeps it exactly in the middle
-        return new Rectangle(video.X + (video.Width - w) / 2, video.Bottom - h - 14, w, h);
+        return w;
     }
 
-    public void Set(string t, Color c, bool canPress)
+    public int RowHeight => Font.Height + 18;
+
+    Color fore = Color.White;
+
+    public void Set(string t, Color c, bool canPress, Color? textColor = null)
     {
-        if (t == text && c == back && canPress == usable) return;
-        text = t; back = c; usable = canPress;
+        Color f = textColor ?? (canPress ? Color.White : Color.FromArgb(205, 205, 205));
+        if (t == text && c == back && canPress == usable && f == fore) return;
+        text = t; back = c; usable = canPress; fore = f;
         BackColor = c;
         Cursor = canPress ? Cursors.Hand : Cursors.Default;
         Invalidate();
@@ -141,7 +144,7 @@ sealed class ActionButton : OverlayForm
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(hot && usable ? ControlPaint.Light(back, 0.25f) : back);
-        TextRenderer.DrawText(e.Graphics, text, Font, ClientRectangle, usable ? Color.White : Color.FromArgb(205, 205, 205),
+        TextRenderer.DrawText(e.Graphics, text, Font, ClientRectangle, fore,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 }
@@ -166,10 +169,30 @@ sealed class PopupForm : OverlayForm
     public readonly VideoPanel Video = new();
     public readonly CloseButton CloseX = new();
     public readonly ActionButton Door = new();
+    public readonly ActionButton TalkButton = new();
     public readonly DragGlass Glass = new();
     public bool Dragging;
     public event Action? Changed;      // moved or resized by the user
     public string[]? DoorTexts;        // null when this camera has no button
+    public static readonly string[] TalkTexts = { "Talk", "Talking", "No microphone", "Talk didn't work" };
+    public bool HasTalk;               // shown when the camera's live video can talk
+
+    // The door button and Talk sit side by side, centred at the bottom of the video
+    public (Rectangle door, Rectangle talk) ButtonSpots()
+    {
+        Rectangle v = Bounds;
+        int h = Door.RowHeight, gap = 8;
+        int wd = DoorTexts == null ? 0 : Door.WidthFor(DoorTexts), wt = HasTalk ? TalkButton.WidthFor(TalkTexts) : 0;
+        int room = v.Width - 20 - (wd > 0 && wt > 0 ? gap : 0);
+        if (wd + wt > room)
+        {
+            double k = (double)room / (wd + wt);
+            wd = (int)(wd * k); wt = (int)(wt * k);
+        }
+        int total = wd + wt + (wd > 0 && wt > 0 ? gap : 0);
+        int x = v.X + (v.Width - total) / 2, y = v.Bottom - h - 14;
+        return (new Rectangle(x, y, wd, h), new Rectangle(x + wd + (wd > 0 ? gap : 0), y, wt, h));
+    }
     const int Left1 = 1, Right1 = 2, Top1 = 4, Bottom1 = 8, SmallestHeight = 150;
     int zone;
     Point grabbed;
@@ -245,11 +268,13 @@ sealed class PopupForm : OverlayForm
     // Keeps the X, the button and the glass attached to the video
     void Arrange()
     {
-        if (CloseX == null || Door == null || Glass == null) return;   // still being built
+        if (CloseX == null || Door == null || TalkButton == null || Glass == null) return;   // still being built
         int s = Math.Max(26, Screen.PrimaryScreen!.Bounds.Height / 45);
         CloseX.Bounds = new Rectangle(Right - s - 10, Top + 10, s, s);
         if (Glass.Visible) Glass.Bounds = Bounds;
-        if (DoorTexts != null && Door.Visible) Door.Bounds = Door.Spot(DoorTexts, Bounds);
+        var (door, talk) = ButtonSpots();
+        if (DoorTexts != null && Door.Visible) Door.Bounds = door;
+        if (HasTalk && TalkButton.Visible) TalkButton.Bounds = talk;
     }
 
     public void ShowGlass()
@@ -314,10 +339,11 @@ sealed class PopupForm : OverlayForm
             CloseX.Bounds = at;
         }
         else if (!near && CloseX.Visible) CloseX.Hide();
-        // front to back: the X, the door button, then the video under whichever of them is lowest
+        // front to back: the X, the buttons, then the video under whichever of them is lowest
         Door.StayOnTop(null);
+        TalkButton.StayOnTop(null);
         CloseX.StayOnTop(null);
-        Glass.StayOnTop(Door.Visible ? Door : CloseX);
+        Glass.StayOnTop(Door.Visible ? Door : TalkButton.Visible ? TalkButton : CloseX);
         StayOnTop(Glass);
     }
 
@@ -337,7 +363,7 @@ sealed class PopupForm : OverlayForm
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { spin.Dispose(); CloseX.Dispose(); Door.Dispose(); Glass.Dispose(); }
+        if (disposing) { spin.Dispose(); CloseX.Dispose(); Door.Dispose(); TalkButton.Dispose(); Glass.Dispose(); }
         base.Dispose(disposing);
     }
 }

@@ -87,6 +87,16 @@ The button appears while the mouse is over the video. It can be clicked only whi
 
 > **Before you switch one on:** a single click acts right away, with no confirmation, and anyone at your unlocked PC can use it. It acts only on a full click, never when you grab it to drag the video, and clicks in the first half second after it appears are ignored. Locks that need a code aren't supported.
 
+## Talk
+
+For a camera that can talk back, like a Ring doorbell, you can add a **Talk** button next to the door button. Click it to speak through the camera: it turns yellow and says **Talking**, and you hear the camera's sound. Click it again to stop.
+
+- Switch it on for each camera under **Cameras**, **Talk button**. It's off until you do.
+- Home Assistant 2026.11 or newer is needed. For Ring, turn on **Two-way audio** in Home Assistant under **Settings**, **System**, **Labs**.
+- Talk works when the video comes through Home Assistant's live video, not a direct or UniFi address.
+- Your microphone is used only while the button is yellow. Talking also stops when the pop-up closes, or after 5 minutes.
+- A headset works best. With speakers, the camera may hear itself back.
+
 ## Camera notes
 
 - **UniFi Protect:** add the UniFi address and a key under **Connections** for the fastest video. To make a key, open UniFi, then **Settings**, **Control Plane**, **Integrations**. Without a key, video comes through Home Assistant.
@@ -99,6 +109,7 @@ Use borderless or windowed fullscreen. A game in true exclusive fullscreen can c
 ## Privacy and security
 
 - The app talks only to your Home Assistant, your UniFi console and your cameras, plus GitHub once a day if **Tell me about new versions** is on.
+- The microphone is used only for **Talk**, only while the button is yellow, and only for a camera you switched it on for.
 - Your token and UniFi key are encrypted for your Windows account and saved in `token.dat` and `unifi-key.dat`. Your settings are in `settings.json`. All stay in the app's folder. Don't share them.
 - The token can do whatever your Home Assistant account can do. If you don't use buttons, consider a separate, non-administrator account for it.
 - With an `http://` address the token crosses your home network unencrypted. Use `https://` if that matters to you.
