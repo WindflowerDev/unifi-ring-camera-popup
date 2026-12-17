@@ -43,7 +43,7 @@ sealed class SettingsWindow : Form
         web.Dock = DockStyle.Fill;
         web.DefaultBackgroundColor = BackColor;
         Controls.Add(web);
-        try { Icon = TrayIcons.AppIcon(); } catch { }
+        try { Icon = TrayIcons.WindowIcon(); } catch { }
         Load += async (_, _) => await Start();
         FormClosed += (_, _) => { closing.Cancel(); preview?.Dispose(); };
     }

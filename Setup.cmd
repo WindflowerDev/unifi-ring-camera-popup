@@ -53,7 +53,7 @@ echo.
 echo [4/4] Starting Camera Popup...
 if defined CUSTOM goto start
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v CameraPopup /t REG_SZ /d "\"%TARGET%\CameraPopup.exe\"" /f >nul
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$l = Join-Path ([Environment]::GetFolderPath('Programs')) 'Camera Popup.lnk'; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($l); $s.TargetPath = Join-Path $env:TARGET 'CameraPopup.exe'; $s.WorkingDirectory = $env:TARGET; $s.Arguments = '--settings'; $s.Description = 'Camera Popup settings'; $s.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$l = Join-Path ([Environment]::GetFolderPath('Programs')) 'Camera Popup.lnk'; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($l); $s.TargetPath = Join-Path $env:TARGET 'CameraPopup.exe'; $s.WorkingDirectory = $env:TARGET; $s.Arguments = '--settings'; $s.IconLocation = (Join-Path $env:TARGET 'CameraPopup.exe') + ',0'; $s.Description = 'Camera Popup settings'; $s.Save()"
 :start
 start "" "%TARGET%\CameraPopup.exe"
 echo.

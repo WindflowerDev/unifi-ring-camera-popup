@@ -6,7 +6,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.2.1</Version>
+    <Version>1.2.2</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>CameraPopup</AssemblyName>
     <RootNamespace>CameraPopup</RootNamespace>
     <Product>Camera Popup</Product>
@@ -21,5 +22,6 @@
   <ItemGroup>
     <None Update="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="CameraPopup.Tests" />
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
   </ItemGroup>
 </Project>

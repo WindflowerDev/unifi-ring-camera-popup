@@ -8,6 +8,13 @@ static class TrayIcons
 {
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
+    // The program's own icon (app.ico, made by tools\MakeIcon.ps1), with every size, for windows and the taskbar
+    public static Icon WindowIcon()
+    {
+        using Stream s = typeof(TrayIcons).Assembly.GetManifestResourceStream("app.ico")!;
+        return new Icon(s);
+    }
+
     public static Icon AppIcon(int size = 32, bool lightTaskbar = false) =>
         Make(Draw(size, lightTaskbar ? Color.FromArgb(27, 31, 36) : Color.White, Color.Empty));
 
