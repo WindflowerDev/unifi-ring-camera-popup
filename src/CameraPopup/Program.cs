@@ -4,6 +4,8 @@ static class Program
 {
     public const string Version = "1.2.0";
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -17,11 +19,15 @@ static class Program
         // one copy per settings folder, so a test copy can run beside an installed one
         string mutexName = "CameraPopup2_" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(AppPaths.Data.ToLowerInvariant())))[..16];
         using Mutex m = new(true, mutexName, out bool first);
+        // started again (from the Start menu, say): ask the running copy to open Settings
+        using EventWaitHandle openSettings = new(false, EventResetMode.AutoReset, mutexName + "_settings");
         if (!first)
         {
-            MessageBox.Show("Camera Popup is already running. Look for its icon near the clock.", "Camera Popup");
+            AllowSetForegroundWindow(-1);   // lets the running copy bring Settings to the front
+            openSettings.Set();
             return;
         }
+        new Thread(() => { while (openSettings.WaitOne()) TrayApp.Current?.OpenSettingsFromAnotherStart(); }) { IsBackground = true }.Start();
         ApplicationConfiguration.Initialize();
         Application.ThreadException += (_, e) => AppPaths.Log("ERROR " + e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => AppPaths.Log("FATAL " + e.ExceptionObject);

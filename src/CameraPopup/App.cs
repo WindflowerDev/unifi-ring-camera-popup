@@ -49,8 +49,13 @@ sealed class TrayApp : ApplicationContext, IAppControl
     DateTime hideAt, startedAt, sourceStartedAt, motionSince;
     bool testing, forceX;
 
+    public static TrayApp? Current;
+
+    public void OpenSettingsFromAnotherStart() => OnUi(() => OpenSettings(null));
+
     public TrayApp(bool openSettings)
     {
+        Current = this;
         ui.CreateControl();
         _ = ui.Handle;
         settings = AppSettings.Load();

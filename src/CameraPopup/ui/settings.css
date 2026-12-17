@@ -98,7 +98,8 @@ button.small { height: 34px; padding: 0 14px; font-size: 14px; }
 .live { position: absolute; top: 12px; left: 12px; padding: 3px 9px; border-radius: 6px; background: #d70015; color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .03em; }
 .previewNote { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); text-align: center; color: var(--soft); font-size: 13px; }
 .doorbtn { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 8px 18px; border-radius: 8px; background: #005fb8; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.watch { position: absolute; right: 12px; top: 12px; background: rgba(0,0,0,.55); }
+.watch { position: absolute; right: 12px; top: 12px; background: rgba(0,0,0,.72); border-color: rgba(255,255,255,.55); color: #fff; }
+.watch:hover:not(:disabled) { background: rgba(0,0,0,.85) !important; }
 .camfields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 select { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-size: 15px; }
 select:disabled { opacity: .5; }

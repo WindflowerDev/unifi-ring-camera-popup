@@ -20,6 +20,7 @@ public sealed class FakeHa : IDisposable
     readonly CancellationTokenSource stop = new();
     public int Port { get; }
     public Action<string>? Log;
+    public string? PictureFolder;   // optional: <entity>.png files here replace the plain pictures
 
     public FakeHa(int port)
     {
@@ -70,7 +71,8 @@ public sealed class FakeHa : IDisposable
                 string entity = Uri.UnescapeDataString(path["/api/camera_proxy/".Length..]);
                 if (auth != "Bearer " + TestToken) { ctx.Response.StatusCode = 401; ctx.Response.Close(); return; }
                 if (!Data.Pictures.TryGetValue(entity, out (int w, int h, uint color) p)) { ctx.Response.StatusCode = 404; ctx.Response.Close(); return; }
-                byte[] png = Png(p.w, p.h, p.color);
+                string? file = PictureFolder == null ? null : Path.Combine(PictureFolder, entity + ".png");
+                byte[] png = file != null && File.Exists(file) ? File.ReadAllBytes(file) : Png(p.w, p.h, p.color);
                 ctx.Response.ContentType = "image/png";
                 ctx.Response.ContentLength64 = png.Length;
                 await ctx.Response.OutputStream.WriteAsync(png);

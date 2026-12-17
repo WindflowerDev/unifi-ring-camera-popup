@@ -459,6 +459,7 @@ function startPreview() {
   const canLive = !!c.haEntity && state.haStatus !== "refused";
   const autoLive = canLive && c.picture === c.haEntity;
   $("previewWatch").hidden = !canLive || autoLive;
+  $("previewWatch").textContent = "Watch live";
   $("previewNote").textContent = !c.haEntity ? (c.picture ? "" : "Preview needs Home Assistant. Use Test pop-up to see it.") : c.picture ? "" : "Click Watch live to see this camera.";
   $("previewNote").hidden = !$("previewNote").textContent;
   if (autoLive) watchLive();

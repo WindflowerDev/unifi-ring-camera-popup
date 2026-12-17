@@ -11,15 +11,13 @@ A small Windows app that shows a live camera in the corner of your screen when [
 
 ![A desktop with a live doorbell view in the bottom-right corner](images/popup-on-desktop.png)
 
+- Finds your cameras, motion sensors and doorbells in Home Assistant. Nothing to type in by hand
 - Appears only once live video is playing
 - Stays up until motion stops, or for a set time
 - Drag it anywhere, or drag a corner to resize it. It remembers where you left it
-- Close button that shows when the mouse is near the top-right corner
 - Optional button on each camera, such as **Open Garage** or **Unlock Door**
+- Faster video straight from UniFi Protect, if you add a UniFi key
 - Optional correction for fisheye doorbell cameras
-- Works with any camera that has an RTSP stream and any Home Assistant `binary_sensor`
-
-![Example driveway and doorbell views](images/cameras.png)
 
 *The pictures on this page are illustrations, not real camera footage.*
 
@@ -28,96 +26,71 @@ A small Windows app that shows a live camera in the corner of your screen when [
 ## You need
 
 - Windows 11 (Windows 10 may work, with square corners)
-- Home Assistant, reachable from the PC
-- An RTSP address for each camera
+- Home Assistant, reachable from the PC, with your cameras in it
+- Optional: a UniFi Protect key, for faster video from UniFi cameras
 
 ## Install
 
-1. Download this repository and put the folder somewhere permanent, such as `%LOCALAPPDATA%\Programs\CameraPopup`.
-2. Copy `cameras.example.json` to `cameras.json` and fill in your own cameras.
-3. In Home Assistant, click your name, then **Security > Long-lived access tokens > Create token**.
-4. Run `Setup.cmd`. It installs the [mpv](https://mpv.io/) player with winget, builds the app with the C# compiler included in Windows, and sets it to start when you sign in.
-5. Paste the token when asked. It is encrypted for your Windows account and saved in `token.dat`.
-6. Right-click the Camera Popup icon near the clock and choose a **Test**. If you don't see the icon, look behind the **^** arrow.
+1. Download `CameraPopup-1.2.0.zip` from [Releases](../../releases) and unzip it.
+2. Run `Setup.cmd`. It copies the app to `%LOCALAPPDATA%\Programs\CameraPopup`, adds it to the Start menu, sets it to start when you sign in, and installs the [mpv](https://mpv.io/) video player with winget if you don't have it.
+3. Settings opens. Type your Home Assistant address and an access token, then click **Test connection**. To make a token, click your name in Home Assistant, then **Security**, then **Create token**.
+4. Click **Next: choose cameras**, tick the ones you want, and save.
 
-Windows may warn you about a script downloaded from the internet. Read `Setup.cmd` before you run it; it's short.
+The app lives near the clock. If you don't see its icon, look behind the **^** arrow. Right-click it, or open **Camera Popup** from the Start menu, to get back to Settings.
 
-## Using it
+Windows may warn you about an app from an unknown publisher, because it isn't signed. Read `Setup.cmd` before you run it; it's short. No administrator rights are needed.
 
-- **Move:** drag the video. The next pop-up, from any camera, opens in the same place.
+**Upgrading from 1.1:** run the new `Setup.cmd`. Your cameras, buttons and token carry over. Open Settings, then **Add cameras**, to link them to Home Assistant for faster video and previews.
+
+## Choosing cameras
+
+![Choose your cameras: Driveway, Garden and a possible duplicate](images/settings-choose.png)
+
+Camera Popup lists the cameras in Home Assistant that have live video. It joins up entries that are the same camera, and finds each camera's motion sensor and doorbell from its own device. When it isn't sure whether two entries are the same camera, it asks.
+
+## Each camera
+
+![Camera settings for a Porch doorbell, with a preview and an Unlock Door button](images/settings-cameras.png)
+
+| Setting | What it does |
+|---|---|
+| Show when | Motion, a doorbell press, or either |
+| Pop-up size | How big it opens. Dragging a corner of a pop-up changes it too |
+| Flatten fisheye | Straightens a doorbell's curved picture. The preview shows the result as you move it |
+| Video from | **Automatic** uses the fastest way: UniFi direct (about 0.3 seconds), then Home Assistant (1 to 3 seconds). You can also give a direct `rtsp://` address |
+| Keep it open | 30 seconds, 1 minute, or until motion stops |
+| Button on the video | A lock or garage door to open from the pop-up. See [Buttons](#buttons) |
+
+**Test pop-up** shows the camera with what's on screen, saved or not. A doorbell's preview waits for you to click **Watch live**, so it isn't woken for nothing.
+
+## Pop-ups
+
+![Pop-up settings: a nine-spot grid, monitor, start with Windows, pause and new versions](images/settings-popups.png)
+
+- **Move:** drag the video. The next pop-up, from any camera, opens in the same place. Or pick one of the nine spots.
 - **Resize:** drag any corner. The picture keeps its shape, and each camera remembers its own size.
 - **Close early:** move the mouse to the top-right corner and click the X.
-
-Right-click the tray icon for the rest:
-
-| Menu | What it does |
-|---|---|
-| Test | Shows a camera for `seconds`. Its button works for real |
-| Location | Nine ready-made places, from top left to bottom right |
-| Reset size | Puts every camera back to the size in `cameras.json` |
-| Pause pop-ups | Stops them until you turn it off or the app restarts |
-| Start with Windows | Turns starting at sign-in on or off |
+- **Pause pop-ups:** also in the tray menu. The tray icon shows a yellow dot while paused.
+- **Tell me about new versions:** checks GitHub once a day and shows a notice. Nothing is downloaded or installed unless you do it.
 
 ![The tray icon: normal, paused and not connected](images/tray-icon.png)
 
-## Settings (`cameras.json`)
+A red dot means Home Assistant can't be reached. If Home Assistant refuses the token, the app says so and doesn't try again until you enter a new one, because Home Assistant can block a PC after repeated failed logins.
 
-Changes apply by themselves within a few seconds.
-
-| Setting | Meaning |
-|---|---|
-| `homeAssistant` | `ws://ADDRESS:8123/api/websocket`, or `wss://` if you use HTTPS |
-| `seconds` | How long a pop-up stays when it's on a timer |
-| `autoUpdate` | If `true`, a changed `CameraPopup.cs` is rebuilt and run automatically. Leave it `false` unless you understand that anything able to write to the folder could then run code as you |
-| `name` | Shown in the tray menu |
-| `stream` | The camera's RTSP address |
-| `triggers` | Home Assistant `binary_sensor` entities. The pop-up opens when one goes from `off` to `on` |
-| `untilMotionStops` | `true`: stay until 10 seconds after the sensor turns off, 5 minutes at most. Leave it out to use `seconds` |
-| `aspect` | Width divided by height: `1.7778` for 16:9, `1.0` for square |
-| `height` | Share of the screen's height, e.g. `0.25` |
-| `priority` | A camera with a lower number won't replace one with a higher number |
-| `startupSeconds` | Extra time allowed for a slow camera to start |
-| `action` | Optional button. See [Buttons](#buttons-action) |
-| `lensK1`, `lensK2` | Fisheye correction. Leave out for normal cameras |
-
-### Buttons (`action`)
+## Buttons
 
 ![Cameras with an Open Garage button and an Unlock Door button](images/buttons.png)
 
-Buttons are optional. If you don't want one, or don't have a door to connect, leave `action` out and the pop-up works the same without it.
+Buttons are optional. When you choose cameras, Camera Popup may suggest a lock or garage door with a matching name. The button stays off until you check the suggestion and switch it on.
 
-To add one, give a camera an `action`. The button appears while the mouse is over the video.
+The button appears while the mouse is over the video. It can be clicked only while the door is locked or closed, turns green when it opens, and says "That didn't work" if Home Assistant refuses or nothing changes within 30 seconds.
 
-```json
-"action": {
-  "label": "Open Garage", "busy": "Opening...", "done": "Garage is open",
-  "entity": "cover.garage_door", "service": "cover.open_cover",
-  "readyState": "closed", "doneState": "open"
-}
-```
-
-```json
-"action": {
-  "label": "Unlock Door", "busy": "Unlocking...", "done": "Door is unlocked",
-  "entity": "lock.front_door", "service": "lock.unlock",
-  "readyState": "locked", "doneState": "unlocked"
-}
-```
-
-The button can be clicked only while the entity is in `readyState`. It turns green when the entity reaches `doneState`, and says "That didn't work" if Home Assistant refuses or nothing changes within 30 seconds. If it says "Device not found", check the spelling of `entity`.
-
-> **Before you add one:** a single click acts right away, with no confirmation, and anyone at your unlocked PC can use it. Clicks in the first half second after the button appears are ignored, so a pop-up opening under your mouse won't set it off. Locks that need a code aren't supported.
-
-### Fisheye correction
-
-![The same doorbell view before and after correction](images/fisheye-correction.png)
-
-`-0.24` and `-0.02` suited one Ring doorbell. Values closer to 0 keep more of the edges but bring back the black corners. Change them a little at a time until it looks right on your camera.
+> **Before you switch one on:** a single click acts right away, with no confirmation, and anyone at your unlocked PC can use it. It acts only on a full click, never when you grab it to drag the video, and clicks in the first half second after it appears are ignored. Locks that need a code aren't supported.
 
 ## Camera notes
 
-- **UniFi Protect:** turn on RTSP for the camera in Protect. If the address ends in `?enableSrtp`, leave that part off.
-- **Ring:** [ring-mqtt](https://github.com/tsightler/ring-mqtt) provides a stream. Expect a few seconds before video starts, because it goes through Ring's cloud. Ring doesn't report when motion ends, so don't use `untilMotionStops`.
+- **UniFi Protect:** add the UniFi address and a key under **Connections** for the fastest video. To make a key, open UniFi, then **Settings**, **Control Plane**, **Integrations**. Without a key, video comes through Home Assistant.
+- **Ring:** video comes through Home Assistant and takes a few seconds, because it goes through Ring's cloud. Ring doesn't report when motion ends, so it stays open for a set time.
 
 ## Games
 
@@ -125,14 +98,18 @@ Use borderless or windowed fullscreen. A game in true exclusive fullscreen can c
 
 ## Privacy and security
 
-- Video goes straight from the stream address to your PC. The app talks only to your cameras and your Home Assistant.
-- `cameras.json` holds your camera addresses and `token.dat` holds your token. Both are in `.gitignore`. Don't share them.
+- The app talks only to your Home Assistant, your UniFi console and your cameras, plus GitHub once a day if **Tell me about new versions** is on.
+- Your token and UniFi key are encrypted for your Windows account and saved in `token.dat` and `unifi-key.dat`. Your settings are in `settings.json`. All stay in the app's folder. Don't share them.
 - The token can do whatever your Home Assistant account can do. If you don't use buttons, consider a separate, non-administrator account for it.
-- With a `ws://` address the token crosses your home network unencrypted. Use `wss://` if that matters to you.
+- With an `http://` address the token crosses your home network unencrypted. Use `https://` if that matters to you.
 
 ## Remove
 
-Run `Uninstall.cmd`, then delete the folder. It also uninstalls mpv. Delete the token in Home Assistant if nothing else uses it.
+Run `Uninstall.cmd` in `%LOCALAPPDATA%\Programs\CameraPopup`. It removes the app, the encrypted token and key, and the start-up and Start menu entries, and asks before removing mpv. Delete the token in Home Assistant if nothing else uses it.
+
+## Building it yourself
+
+Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download). `tools\Package.ps1` builds the release zip into `release\`. `dotnet test` runs the tests, and `tools\FakeHomeAssistant` is a pretend Home Assistant with made-up cameras and doors, for trying buttons safely.
 
 ## License
 

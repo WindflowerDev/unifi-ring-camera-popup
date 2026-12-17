@@ -59,6 +59,8 @@ sealed class SettingsWindow : Form
     {
         await web.EnsureCoreWebView2Async(await WebViews.Environment());
         WebViews.Lock(web.CoreWebView2, "settings");
+        // the page's files change with each version; never run an old cached copy
+        try { await web.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache); } catch { }
         web.CoreWebView2.WebMessageReceived += async (_, e) => await OnMessage(e.WebMessageAsJson);
         web.CoreWebView2.Navigate("https://settings.camerapopup/settings.html#" + startView);
     }
