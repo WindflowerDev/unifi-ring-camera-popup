@@ -2,7 +2,7 @@ namespace CameraPopup;
 
 static class Program
 {
-    public const string Version = "1.2.0";
+    public static readonly string Version = typeof(Program).Assembly.GetName().Version!.ToString(3);   // from <Version> in the project file
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
 

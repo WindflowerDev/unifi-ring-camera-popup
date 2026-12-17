@@ -336,6 +336,9 @@ sealed class SettingsWindow : Form
         return State();
     }
 
+    // The running app linked cameras by itself: the page reloads its list if nothing is being edited
+    public void CamerasChanged() => Send(new JsonObject { ["event"] = "camerasChanged" });
+
     // ---------- Cameras screen ----------
     JsonNode? Cameras()
     {

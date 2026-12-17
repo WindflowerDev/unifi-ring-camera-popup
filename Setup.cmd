@@ -34,7 +34,8 @@ if errorlevel 8 goto failed
 for %%f in (Uninstall.cmd README.md LICENSE) do if exist "%~dp0%%f" copy /y "%~dp0%%f" "%TARGET%\" >nul
 :copied
 rem Files from version 1.1 that this version doesn't use. cameras.json and token.dat are kept: they're read on first start.
-for %%f in (CameraPopup.cs CameraPopup.old.exe CameraPopup.new.exe build.log updates-off cameras.example.json) do if exist "%TARGET%\%%f" del /q "%TARGET%\%%f"
+for %%f in (CameraPopup.cs CameraPopup.old.exe CameraPopup.new.exe build.log updates-off cameras.example.json player.log) do if exist "%TARGET%\%%f" del /q "%TARGET%\%%f"
+if exist "%TARGET%\selftest*.png" del /q "%TARGET%\selftest*.png"
 echo.
 
 echo [3/4] Checking for the mpv video player (used for UniFi and direct camera video)...

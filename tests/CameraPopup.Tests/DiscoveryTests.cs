@@ -118,6 +118,32 @@ public class DiscoveryTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Cameras_from_version_1_1_are_linked_without_changing_what_the_user_set()
+    {
+        string old = """
+        { "homeAssistant": "ws://192.0.2.10:8123/api/websocket", "seconds": 30,
+          "cameras": [ { "name": "Porch", "stream": "rtsp://192.0.2.10:8554/porch",
+                         "triggers": ["binary_sensor.porch_motion", "binary_sensor.porch_ding"], "height": 0.4 },
+                       { "name": "Shed", "stream": "rtsp://192.0.2.10:8554/shed", "triggers": [] } ] }
+        """;
+        AppSettings s = AppSettings.FromLegacy(old);
+        int linked = Discovery.LinkUpgraded(s, Discovery.Find(ha, s, null));
+
+        Assert.Equal(1, linked);
+        CameraSettings porch = s.Cameras.Single(c => c.Name == "Porch");
+        Assert.Equal("camera.porch_live_view", porch.HaEntity);
+        Assert.Equal(VideoSource.Automatic, porch.Video);                    // faster, and still falls back to the old address
+        Assert.Equal("rtsp://192.0.2.10:8554/porch", porch.DirectUrl);
+        Assert.Equal(new[] { "binary_sensor.porch_motion" }, porch.Motion);   // the user's sensors stay
+        Assert.Equal(0.4, porch.Height);
+        CameraSettings shed = s.Cameras.Single(c => c.Name == "Shed");       // not in Home Assistant: left alone
+        Assert.Null(shed.HaEntity);
+        Assert.Equal(VideoSource.Direct, shed.Video);
+        Assert.Equal(0, Discovery.LinkUpgraded(s, Discovery.Find(ha, s, null)));   // already linked: nothing to do
+        Assert.Empty(fake.ServiceCalls);
+    }
+
+    [Fact]
     public void Settings_from_version_1_1_are_recognised()
     {
         string old = """

@@ -211,14 +211,37 @@ static class Discovery
                     c.Button = ButtonSettings.For(f.Suggestion.Entity, f.Suggestion.Name);   // off and unconfirmed
                 s.Cameras.Add(c);
             }
-            c.Picture = f.PictureEntity;
-            c.HaEntity = f.Key;
-            c.HaDevice = f.DeviceId;
-            c.UniFiId = f.UniFi?.Id;
+            LinkOne(c, f);
             if (f.PictureEntity != null && pictureSizes.TryGetValue(f.PictureEntity, out (int w, int h) size) && size.h > 0)
                 if (f.ExistingId == null) c.Aspect = Math.Round((double)size.w / size.h, 4);
         }
         s.SetupDone = true;
+    }
+
+    // Ties cameras carried over from 1.1 to their Home Assistant camera, without asking anything else.
+    // Sensors, buttons, sizes and everything the user set stay as they are. Returns how many were linked.
+    public static int LinkUpgraded(AppSettings s, List<FoundCamera> found)
+    {
+        int n = 0;
+        foreach (FoundCamera f in found)
+        {
+            CameraSettings? c = f.ExistingId == null ? null : s.Cameras.FirstOrDefault(x => x.Id == f.ExistingId);
+            if (c == null || c.HaEntity != null) continue;
+            LinkOne(c, f);
+            n++;
+        }
+        return n;
+    }
+
+    static void LinkOne(CameraSettings c, FoundCamera f)
+    {
+        // A 1.1 camera came with "a direct address" only because 1.1 had nothing else. Once linked, Automatic is faster
+        // and still falls back to that address.
+        if (c.HaEntity == null && c.Video == VideoSource.Direct && c.DirectUrl != null) c.Video = VideoSource.Automatic;
+        c.Picture = f.PictureEntity;
+        c.HaEntity = f.Key;
+        c.HaDevice = f.DeviceId;
+        c.UniFiId = f.UniFi?.Id;
     }
 
     static string UniqueId(AppSettings s, string id)

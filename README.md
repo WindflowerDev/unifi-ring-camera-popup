@@ -31,7 +31,7 @@ A small Windows app that shows a live camera in the corner of your screen when [
 
 ## Install
 
-1. Download `CameraPopup-1.2.0.zip` from [Releases](../../releases) and unzip it.
+1. Download the latest `CameraPopup-*.zip` from [Releases](../../releases/latest) and unzip it.
 2. Run `Setup.cmd`. It copies the app to `%LOCALAPPDATA%\Programs\CameraPopup`, adds it to the Start menu, sets it to start when you sign in, and installs the [mpv](https://mpv.io/) video player with winget if you don't have it.
 3. Settings opens. Type your Home Assistant address and an access token, then click **Test connection**. To make a token, click your name in Home Assistant, then **Security**, then **Create token**.
 4. Click **Next: choose cameras**, tick the ones you want, and save.
@@ -40,7 +40,7 @@ The app lives near the clock. If you don't see its icon, look behind the **^** a
 
 Windows may warn you about an app from an unknown publisher, because it isn't signed. Read `Setup.cmd` before you run it; it's short. No administrator rights are needed.
 
-**Upgrading from 1.1:** run the new `Setup.cmd`. Your cameras, buttons and token carry over. Open Settings, then **Add cameras**, to link them to Home Assistant for faster video and previews.
+**Upgrading from 1.1:** run the new `Setup.cmd`. Your cameras, buttons and token carry over. The first time it connects, it links them to Home Assistant by itself, for faster video and previews.
 
 ## Choosing cameras
 

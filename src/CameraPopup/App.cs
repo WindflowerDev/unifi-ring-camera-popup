@@ -120,7 +120,7 @@ sealed class TrayApp : ApplicationContext, IAppControl
                 tokenProblem = false;
                 lostAt = DateTime.Now;
                 listener = new HaListener(new Uri(settings.HomeAssistant), token, watch, a => OnUi(a));
-                listener.ConnectionChanged += ok => { if (connected && !ok) lostAt = DateTime.Now; connected = ok; if (!ok) states.Clear(); };
+                listener.ConnectionChanged += ok => { if (connected && !ok) lostAt = DateTime.Now; connected = ok; if (!ok) states.Clear(); if (ok && !linkTried) { linkTried = true; _ = LinkUpgraded(); } };
                 listener.TokenRefused += () =>
                 {
                     tokenProblem = true;
@@ -136,6 +136,37 @@ sealed class TrayApp : ApplicationContext, IAppControl
 
     string unifiAsked = "";
     DateTime unifiAskedAt;
+
+    // Cameras carried over from 1.1 aren't tied to Home Assistant yet: tie them once, after the first connection
+    bool linkTried;
+
+    async Task LinkUpgraded()
+    {
+        if (settings.HomeAssistant == null || !settings.Cameras.Any(c => c.HaEntity == null)) return;
+        string? token = Secrets.Read(Secrets.HomeAssistantFile);
+        if (token == null) return;
+        try
+        {
+            HaSnapshot ha;
+            await using (HaConnection c = await HaConnection.Open(new Uri(settings.HomeAssistant), token, CancellationToken.None))
+                ha = await HaSnapshot.Read(c, CancellationToken.None);
+            List<UniFiCamera>? unifi = null;
+            string? key = Secrets.Read(Secrets.UniFiFile);
+            if (settings.UniFi != null && key != null)
+                try { unifi = (await UniFiProtect.Read(settings.UniFi, key, CancellationToken.None)).Item2; } catch { }
+            List<FoundCamera> found = Discovery.Find(ha, settings, unifi);
+            OnUi(() =>
+            {
+                int n = Discovery.LinkUpgraded(settings, found);
+                if (n == 0) return;
+                settings.Save();
+                AppPaths.Log("Linked " + n + " camera(s) from version 1.1 to Home Assistant");
+                Apply();
+                window?.CamerasChanged();
+            });
+        }
+        catch (Exception ex) { AppPaths.Log("Couldn't link cameras to Home Assistant yet: " + ex.GetBaseException().Message); }
+    }
 
     // Asks UniFi for its video addresses only when the UniFi setup changes, or once a while after a failure (it limits how often it can be asked)
     async Task RefreshUniFi()

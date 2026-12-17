@@ -23,6 +23,8 @@ if (host) host.addEventListener("message", e => {
     if (m.ok) w.resolve(m.data); else { const err = new Error(m.error); err.kind = m.kind; w.reject(err); }
   } else if (m.event === "preview") {
     if (preview) preview.message(m.msg);
+  } else if (m.event === "camerasChanged") {
+    if (location.hash === "#cameras" && !camDirty) loadCams(selected && selected.id);
   } else if (m.event === "previewFailed") {
     if (preview) previewFailed(m.why);
   } else if (m.event === "picture") {
@@ -460,7 +462,11 @@ function startPreview() {
   const autoLive = canLive && c.picture === c.haEntity;
   $("previewWatch").hidden = !canLive || autoLive;
   $("previewWatch").textContent = "Watch live";
-  $("previewNote").textContent = !c.haEntity ? (c.picture ? "" : "Preview needs Home Assistant. Use Test pop-up to see it.") : c.picture ? "" : "Click Watch live to see this camera.";
+  $("previewNote").textContent = !c.haEntity
+    ? (state.haStatus === "connected" || state.haStatus === "unknown"
+      ? "Not linked to a camera in Home Assistant yet, so there's no preview. Click Add cameras, then Save, to link it. Test pop-up works either way."
+      : "Preview needs a connection to Home Assistant. Test pop-up works either way.")
+    : c.picture ? "" : "Click Watch live to see this camera.";
   $("previewNote").hidden = !$("previewNote").textContent;
   if (autoLive) watchLive();
 }
