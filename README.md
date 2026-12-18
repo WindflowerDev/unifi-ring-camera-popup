@@ -16,6 +16,7 @@ A small Windows app that shows a live camera in the corner of your screen when [
 - Stays up until motion stops, or for a set time
 - Drag it anywhere, or drag a corner to resize it. It remembers where you left it
 - Optional button on each camera, such as **Open Garage** or **Unlock Door**
+- Optional **Talk** button, to speak through a doorbell that can talk back (Ring, Reolink, Matter). See [Talk](#talk)
 - Faster video straight from UniFi Protect, if you add a UniFi key
 - Optional correction for fisheye doorbell cameras
 
@@ -89,13 +90,36 @@ The button appears while the mouse is over the video. It can be clicked only whi
 
 ## Talk
 
-For a camera that can talk back, like a Ring doorbell, you can add a **Talk** button next to the door button. Click it to speak through the camera: it turns yellow and says **Talking**, and you hear the camera's sound. Click it again to stop.
+For a camera or doorbell that can talk back, you can add a **Talk** button next to the door button. Click it to speak through the camera: it turns yellow and says **Talking**, and you hear the camera's sound. Click it again to stop.
 
-- Switch it on for each camera under **Cameras**, **Talk button**. It's off until you do.
-- Home Assistant 2026.11 or newer is needed. For Ring, turn on **Two-way audio** in Home Assistant under **Settings**, **System**, **Labs**.
-- Talk works when the video comes through Home Assistant's live video, not a direct or UniFi address.
-- Your microphone is used only while the button is yellow. Talking also stops when the pop-up closes, or after 5 minutes.
-- A headset works best. With speakers, the camera may hear itself back.
+### Which cameras can talk
+
+Camera Popup offers Talk for any camera that Home Assistant itself can talk through. It asks Home Assistant, so new brands work as Home Assistant adds them, with no Camera Popup update needed. As of Home Assistant 2026.12:
+
+| Brand | Talk | Notes |
+|---|---|---|
+| Ring doorbells | Yes | Tested with a Ring doorbell |
+| Reolink | Yes | The camera must stream over RTSP (not RTMP or FLV) in the Reolink integration's options |
+| Matter cameras | Yes | Cameras added to Home Assistant through Matter |
+| Others (UniFi, Aqara, Hikvision and more) | Not yet | Add-ons that talk outside Home Assistant's own Talk button aren't seen by Camera Popup |
+
+If a camera can't talk, the **Talk button** switch in Settings is greyed out and says so.
+
+### Before you start
+
+1. **Update Home Assistant** to 2026.11 or newer (for Ring, a recent version: support arrived after 2026.11's first release).
+2. **Turn on two-way audio in Home Assistant.** It's a preview feature, off by default: open Home Assistant, then **Settings**, **System**, **Labs**, and switch on **Two-way audio**.
+3. **Check it in Home Assistant** (optional): open the camera's live view in Home Assistant. If a microphone button appears there, Camera Popup can talk too. Home Assistant's own button needs HTTPS; Camera Popup's doesn't.
+4. **Have a microphone and a way to hear.** A headset works best. With speakers, the camera may hear itself back.
+
+### Switch it on
+
+1. Open Camera Popup's **Settings**, then **Cameras**, and pick the camera.
+2. Switch on **Talk button**. If it was greyed out before step 2 above, pick the camera again to recheck.
+3. Set **Video from** to **Automatic** or **Home Assistant**. Talk only works when the video comes through Home Assistant's live video. A UniFi camera on **Automatic** uses UniFi's faster direct video, so pick **Home Assistant** for it.
+4. Click **Save**, then **Test pop-up**. Move the mouse over the video and the **Talk** button appears.
+
+If the button says **No microphone**, plug one in, or in Windows open **Settings**, **Privacy & security**, **Microphone** and switch on **Let desktop apps access your microphone**. Your microphone is used only while the button is yellow. Talking also stops when the pop-up closes, or after 5 minutes.
 
 ## Camera notes
 
