@@ -105,10 +105,14 @@ class AppSettings
         return s;
     }
 
+    // Goes by the name only. "ding" must be a whole word (not Landing or Building), and "doorbell" must be what the
+    // sensor is, not just the camera's name (doorbell_motion and doorbell_is_dark aren't presses).
     public static bool LooksLikeDoorbell(string entity)
     {
-        string e = entity.ToLowerInvariant();
-        return e.Contains("ding") || e.Contains("doorbell") || e.Contains("ring_button") || e.EndsWith("_press") || e.EndsWith("_pressed");
+        string e = System.Text.RegularExpressions.Regex.Replace(entity.ToLowerInvariant(), @"_\d+$", "");   // Home Assistant adds _2 to a name already in use
+        if (e.EndsWith("_motion")) return false;
+        return e.Split('.', '_').Contains("ding")
+            || System.Text.RegularExpressions.Regex.IsMatch(e, @"(doorbell(_(ring|ringing|rang|button|chime))?|[._]ring_button|_press|_pressed)$");
     }
 }
 

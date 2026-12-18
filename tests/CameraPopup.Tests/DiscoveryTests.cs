@@ -55,6 +55,30 @@ public class DiscoveryTests : IAsyncLifetime
         Assert.Empty(d.Doorbell);
     }
 
+    [Theory]
+    [InlineData("binary_sensor.porch_ding", true)]
+    [InlineData("binary_sensor.porch_ding_2", true)]
+    [InlineData("binary_sensor.front_doorbell", true)]
+    [InlineData("binary_sensor.porch_doorbell_ringing", true)]
+    [InlineData("binary_sensor.porch_button_pressed", true)]
+    [InlineData("binary_sensor.landing_motion", false)]
+    [InlineData("binary_sensor.building_is_dark", false)]
+    [InlineData("binary_sensor.doorbell_motion", false)]
+    [InlineData("binary_sensor.doorbell_motion_2", false)]
+    [InlineData("binary_sensor.doorbell_is_dark", false)]
+    [InlineData("binary_sensor.doorbell_animal_detected", false)]
+    public void Only_a_doorbell_press_counts_as_a_doorbell(string entity, bool press) =>
+        Assert.Equal(press, AppSettings.LooksLikeDoorbell(entity));
+
+    [Fact]
+    public void A_sensor_labelled_motion_is_never_a_doorbell()
+    {
+        ha.Entities.Add(new HaEntity { EntityId = "binary_sensor.garden_doorbell", Name = "Garden doorbell", DeviceClass = "motion", DeviceId = "dev-garden" });
+        FoundCamera g = Discovery.Find(ha, new AppSettings(), null).Single(x => x.Key == "camera.garden_high_resolution_channel");
+        Assert.Contains("binary_sensor.garden_doorbell", g.Motion);
+        Assert.Empty(g.Doorbell);
+    }
+
     [Fact]
     public void Person_and_vehicle_detections_are_found_but_off_until_chosen()
     {

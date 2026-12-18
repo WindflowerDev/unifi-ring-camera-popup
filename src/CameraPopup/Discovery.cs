@@ -148,7 +148,7 @@ static class Discovery
             else if (e.Domain == "event" && e.DeviceClass == "motion") f.Motion.Add(e.EntityId);
             else if (IsPerson(e)) f.People.Add(e.EntityId);
             else if (IsVehicle(e)) f.Vehicles.Add(e.EntityId);
-            else if (e.Domain == "binary_sensor" && AppSettings.LooksLikeDoorbell(e.EntityId)) f.Doorbell.Add(e.EntityId);
+            else if (e.Domain == "binary_sensor" && e.DeviceClass != "motion" && AppSettings.LooksLikeDoorbell(e.EntityId)) f.Doorbell.Add(e.EntityId);
             else if (e.Domain == "binary_sensor" && (e.DeviceClass == "motion" || (e.DeviceClass == null && e.EntityId.EndsWith("_motion")))) f.Motion.Add(e.EntityId);
         }
     }
