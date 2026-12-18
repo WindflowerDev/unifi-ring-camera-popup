@@ -21,10 +21,6 @@ A small Windows app that shows a live camera in the corner of your screen when [
 - Faster video straight from UniFi Protect, if you add a UniFi key
 - Optional correction for fisheye doorbell cameras
 
-*The demo and pictures on this page are illustrations, not real camera footage.*
-
-> **Status:** a personal project, used on one Windows 11 PC with two UniFi cameras and a Ring doorbell. It was written with the help of Claude, an AI assistant.
-
 ## You need
 
 - Windows 11 (Windows 10 may work, with square corners)
