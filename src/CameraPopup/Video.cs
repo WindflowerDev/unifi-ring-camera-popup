@@ -247,11 +247,12 @@ sealed class WebRtcVideo : IVideo
     }
 
     // Opens or closes the microphone; the page answers with "talking" or "talkError"
-    public void Talk(bool on)
+    // sound: test copy only, a recording in the ui folder sent in place of the microphone
+    public void Talk(bool on, string? sound = null)
     {
         if (!CanTalk || disposed || view?.CoreWebView2 == null) return;
         TalkProblem = null;
-        view.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["talk"] = on }.ToJsonString());
+        view.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["talk"] = on, ["sound"] = sound }.ToJsonString());
     }
 
     public async void Start()

@@ -74,16 +74,26 @@ const CameraVideo = (() => {
       await pc.setLocalDescription(offer);
       post({ offer: offer.sdp });
     }
-    async function setTalk(on) {
+    let soundPlayer = null;   // test copy only: plays a recorded sentence in place of the microphone
+    async function testSound(file) {
+      soundPlayer = new AudioContext();
+      const clip = await soundPlayer.decodeAudioData(await (await fetch(file)).arrayBuffer());
+      const src = soundPlayer.createBufferSource(), out = soundPlayer.createMediaStreamDestination();
+      src.buffer = clip; src.loop = true; src.connect(out); src.start();
+      return out.stream;
+    }
+    async function setTalk(on, sound) {
       if (!voice) throw new Error("talking isn't switched on for this camera");
       if (on) {
-        if (!mic) mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        if (!mic) mic = sound ? await testSound(sound)
+          : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
         await voice.sender.replaceTrack(mic.getAudioTracks()[0]);
         video.muted = false;
         video.play().catch(() => { });
       } else {
         await voice.sender.replaceTrack(null);
         if (mic) { mic.getTracks().forEach(t => t.stop()); mic = null; }
+        if (soundPlayer) { soundPlayer.close(); soundPlayer = null; }
         video.muted = true;
       }
       post({ talking: on });
@@ -93,7 +103,7 @@ const CameraVideo = (() => {
         try {
           if (m.start) await start(m.start.config, m.start.k1 || 0, m.start.k2 || 0, !!m.start.talk);
           else if (m.talk !== undefined) {
-            try { await setTalk(!!m.talk); }
+            try { await setTalk(!!m.talk, m.sound); }
             catch (x) { try { await setTalk(false); } catch (y) { } post({ talkError: String(x && x.name || x) }); }
           }
           else if (m.answer && pc) await pc.setRemoteDescription({ type: "answer", sdp: m.answer });
@@ -104,6 +114,7 @@ const CameraVideo = (() => {
       lens: useLens,
       stop() {
         if (mic) { mic.getTracks().forEach(t => t.stop()); mic = null; }
+        if (soundPlayer) { soundPlayer.close(); soundPlayer = null; }
         if (pc) { pc.close(); pc = null; }
         voice = null;
         if (lens) { lens.stop(); lens = null; }

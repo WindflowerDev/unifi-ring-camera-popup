@@ -135,6 +135,8 @@ public sealed class FakeHa : IDisposable
     <script>
     const s = document.getElementById("s"), cv = document.getElementById("c"), g = cv.getContext("2d");
     let seq = -1, pc = null, got = 0, t = 0;
+    let heard = null, loudest = 0;   // measures how loud the pop-up's sound is (0 = silence, 1 = loudest)
+    setInterval(() => { if (!heard) return; const d = new Float32Array(heard.fftSize); heard.getFloatTimeDomainData(d); for (const v of d) loudest = Math.max(loudest, Math.abs(v)); }, 50);
     setInterval(() => { t++; g.fillStyle = "#3a4450"; g.fillRect(0, 0, 640, 640); g.fillStyle = "#5b3d2a"; g.fillRect(220, 120 + (t % 40), 200, 340); }, 40);
     const ac = new AudioContext(), osc = ac.createOscillator(), quiet = ac.createGain(), out = ac.createMediaStreamDestination();
     quiet.gain.value = 0; osc.connect(quiet); quiet.connect(out); osc.start();
@@ -150,6 +152,11 @@ public sealed class FakeHa : IDisposable
       if (pc) pc.close();
       got = 0;
       pc = new RTCPeerConnection();
+      pc.ontrack = e => {
+        if (e.track.kind !== "audio") return;
+        const ms = new MediaStream([e.track]), el = new Audio(); el.muted = true; el.srcObject = ms; el.play().catch(() => { });
+        heard = ac.createAnalyser(); ac.createMediaStreamSource(ms).connect(heard);
+      };
       pc.addTrack(cv.captureStream(25).getVideoTracks()[0]);
       pc.addTrack(out.stream.getAudioTracks()[0]);
       await pc.setRemoteDescription({ type: "offer", sdp: offer });
@@ -162,6 +169,7 @@ public sealed class FakeHa : IDisposable
       if (!pc) return;
       let bytes = 0, packets = 0, level = 0;
       (await pc.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "audio") { bytes = r.bytesReceived; packets = r.packetsReceived; level = r.audioLevel || 0; } });
+      level = Math.max(level, loudest); loudest = 0;
       const line = "connection " + pc.connectionState + ", sound from the pop-up: " + packets + " packets, " + bytes + " bytes, level " + level.toFixed(3);
       s.textContent = line;
       fetch("/fake/heard", { method: "POST", body: line });

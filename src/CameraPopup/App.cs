@@ -350,6 +350,7 @@ sealed class TrayApp : ApplicationContext, IAppControl
     void Tick()
     {
         SetTrayIcon();
+        if (testHooks) TestOpen();
         if (current == null || popup == null) return;
         if (popup.Revealed && StillMoving()) hideAt = DateTime.Now.AddSeconds(AfterMotion);
         if (DateTime.Now >= hideAt) { HidePopup(current.Hold == HoldMode.UntilMotionStops && !testing ? "motion ended" : "time is up"); return; }
@@ -386,12 +387,31 @@ sealed class TrayApp : ApplicationContext, IAppControl
     // Only in a test copy started with CAMERAPOPUP_TEST=1: a file "test-press" in the settings folder shows the controls and presses the button
     static readonly bool testHooks = AppPaths.TestCopy && Environment.GetEnvironmentVariable("CAMERAPOPUP_TEST") == "1";
 
+    // Test copy only: a file "test-open" holding a camera name opens that camera as a test pop-up
+    void TestOpen()
+    {
+        string f = Path.Combine(AppPaths.Data, "test-open");
+        if (!File.Exists(f)) return;
+        string name = File.ReadAllText(f).Trim();
+        File.Delete(f);
+        CameraSettings? cam = settings.Cameras.FirstOrDefault(c => c.Name == name);
+        AppPaths.Log("Test: opening " + (cam?.Name ?? "(no camera called that)"));
+        if (cam != null) Show(cam, "test");
+    }
+
     void TestHook()
     {
         string f = Path.Combine(AppPaths.Data, "test-press");
         if (File.Exists(Path.Combine(AppPaths.Data, "test-show"))) forceX = true;
         string tt = Path.Combine(AppPaths.Data, "test-talk");
         if (File.Exists(tt)) { File.Delete(tt); forceX = true; talkShown = DateTime.MinValue; AppPaths.Log("Test: pressing Talk"); PressTalk(); }
+        string ts = Path.Combine(AppPaths.Data, "test-talk-sound");   // the same, sending a recording instead of the microphone
+        if (File.Exists(ts) && TalkVideo is WebRtcVideo tw)
+        {
+            File.Delete(ts); forceX = true;
+            if (tw.Talking) { tw.Talk(false); AppPaths.Log("Test: stopped the recording"); }
+            else { talkSince = DateTime.Now; tw.Talk(true, "test-voice.wav"); AppPaths.Log("Test: talking with a recording"); }
+        }
         if (!File.Exists(f)) return;
         File.Delete(f);
         forceX = true;
