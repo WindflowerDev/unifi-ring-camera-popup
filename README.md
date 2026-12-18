@@ -11,8 +11,6 @@ A small Windows app that shows a live camera in the corner of your screen when [
 
 ![Demo: a doorbell pop-up over other work, the Talk, Unlock Door and Open Garage buttons, moving and resizing, and choosing people or vehicles in Settings](images/demo.gif)
 
-[Download the demo with music](https://github.com/WindflowerDev/unifi-ring-camera-popup/raw/main/images/demo.mp4) (37 seconds, 3 MB)
-
 - Finds your cameras, motion sensors and doorbells in Home Assistant. Nothing to type in by hand
 - Appears only once live video is playing
 - Pops up for any motion, or only for people or vehicles on cameras with smart detections, such as UniFi
