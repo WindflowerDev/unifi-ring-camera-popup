@@ -79,7 +79,7 @@ A red dot means Home Assistant can't be reached. If Home Assistant refuses the t
 
 ## Buttons
 
-![Cameras with an Open Garage button and an Unlock Door button](images/buttons.png)
+![Cameras with an Open Garage button, and an Unlock Door button beside a Talk button](images/buttons.png)
 
 Buttons are optional. When you choose cameras, Camera Popup may suggest a lock or garage door with a matching name. The button stays off until you check the suggestion and switch it on.
 
