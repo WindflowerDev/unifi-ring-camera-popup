@@ -306,11 +306,10 @@ async function selectCam(id, force) {
   const c = selected;
   $("camName").textContent = c.name;
   $("camRoute").textContent = "Automatic video uses " + c.route + ".";
-  $("showWhen").value = c.showWhen;
   const hasBell = c.doorbell.length > 0, hasMotion = c.motion.length > 0;
-  $("showWhen").options[0].disabled = !(hasBell && hasMotion);
-  $("showWhen").options[1].disabled = !hasMotion;
-  $("showWhen").options[2].disabled = !hasBell;
+  // a choice only for cameras with both: a camera without a doorbell never mentions one
+  $("showWhenField").hidden = !(hasBell && hasMotion);
+  $("showWhen").value = hasBell === hasMotion ? c.showWhen : hasBell ? "doorbell" : "motion";
   const hasPeople = c.people.length > 0, hasCars = c.vehicles.length > 0;
   $("detectField").hidden = !(hasPeople || hasCars);
   $("detect").options[1].disabled = !hasPeople;

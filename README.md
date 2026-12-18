@@ -56,7 +56,7 @@ Camera Popup lists the cameras in Home Assistant that have live video. It joins 
 
 | Setting | What it does |
 |---|---|
-| Show when | Motion, a doorbell press, or either |
+| Show when | For doorbells: motion, a doorbell press, or either |
 | Pop up for | For UniFi cameras (and others that spot people and cars): any motion, only people, only vehicles, or people or vehicles. Uses the camera's own smart detections in Home Assistant |
 | Pop-up size | How big it opens. Dragging a corner of a pop-up changes it too |
 | Flatten fisheye | Straightens a doorbell's curved picture. The preview shows the result as you move it |
