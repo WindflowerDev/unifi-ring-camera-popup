@@ -83,20 +83,35 @@ sealed class CloseButton : OverlayForm
     }
 }
 
+// A rounded "pill" button drawn with see-through edges (a layered window), so it sits softly over the video
 sealed class ActionButton : OverlayForm
 {
-    string text = "";
-    Color back = Color.Empty;
+    const int WS_EX_LAYERED = 0x80000;
+    [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte op, flags, alpha, format; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref POINT at, ref SIZE size, IntPtr src, ref POINT from, int key, ref BLEND blend, int flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, byte[] info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+    string text = "", icon = "";
+    Color back = Color.Empty, fore = Color.White;
     bool hot, usable;
     Point? downAt;   // where a left press began on the button
     public event Action? Pressed;
+    readonly Font iconFont;
 
-    public ActionButton() : base(true, 2)
+    public ActionButton() : base(true, 1)
     {
-        DoubleBuffered = true;
         Font = new Font("Segoe UI Semibold", 10f);
-        MouseEnter += (_, _) => { hot = true; Invalidate(); };
-        MouseLeave += (_, _) => { hot = false; Invalidate(); };
+        iconFont = new Font(FontFamily.Families.Any(f => f.Name == "Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets", 10f);
+        MouseEnter += (_, _) => { hot = true; Draw(); };
+        MouseLeave += (_, _) => { hot = false; Draw(); };
         // Acts only on a real click: pressed and released on the button without moving.
         // Grabbing it to drag the pop-up does nothing (acting on mouse-down opened a door during a drag).
         MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) downAt = e.Location; };
@@ -109,27 +124,35 @@ sealed class ActionButton : OverlayForm
         };
     }
 
-    // One size for every wording, so the button never moves or stretches when its text changes
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams cp = base.CreateParams; cp.ExStyle |= WS_EX_LAYERED; return cp; }
+    }
+
+    // The little picture before the words: an open lock, a microphone, or nothing
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public string Symbol { get => icon; set { if (icon != value) { icon = value; Draw(); } } }
+    public const string LockIcon = "\uE785", MicIcon = "\uE720", GarageIcon = "garage";   // the garage is drawn by hand: the icon font has none
+
+    // Width for the longest of these wordings
     public int WidthFor(string[] wordings)
     {
         int w = 0;
-        foreach (string t in wordings) w = Math.Max(w, TextRenderer.MeasureText(t, Font).Width + 36);
-        return w;
+        foreach (string t in wordings) w = Math.Max(w, TextRenderer.MeasureText(t, Font).Width);
+        return w + (icon == "" ? 0 : iconFont.Height + 4) + RowHeight;
     }
 
-    public int RowHeight => Font.Height + 18;
+    public int FitWidth => WidthFor(new[] { text });   // just wide enough for what it says now
 
-    Color fore = Color.White;
+    public int RowHeight => Font.Height + 14;
 
+    // Colour may be see-through (alpha below 255): the video shows through it
     public void Set(string t, Color c, bool canPress, Color? textColor = null)
     {
         Color f = textColor ?? (canPress ? Color.White : Color.FromArgb(205, 205, 205));
         if (t == text && c == back && canPress == usable && f == fore) return;
         text = t; back = c; usable = canPress; fore = f;
-        BackColor = c;
         Cursor = canPress ? Cursors.Hand : Cursors.Default;
-        Invalidate();
-        if (Visible) Update();
+        Draw();
     }
 
     // Placed before and again after it's shown, because Windows can shift a new window
@@ -138,14 +161,72 @@ sealed class ActionButton : OverlayForm
         Bounds = at;
         Show();
         Bounds = at;
-        Update();
+        Draw();
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Draw(); }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (Visible) Draw(); }
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+    protected override void OnPaint(PaintEventArgs e) { }
+
+    // A little garage: a pointed roof over an opening with door panels across it
+    static void DrawGarage(Graphics g, Color c, float x, float cy, float s)
     {
-        e.Graphics.Clear(hot && usable ? ControlPaint.Light(back, 0.25f) : back);
-        TextRenderer.DrawText(e.Graphics, text, Font, ClientRectangle, fore,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        using Pen p = new(c, Math.Max(1.2f, s / 11f)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+        float top = cy - s / 2, bottom = cy + s / 2, l = x + s * 0.06f, r = x + s * 0.94f, eave = top + s * 0.32f;
+        g.DrawLines(p, new[] { new PointF(l, bottom), new PointF(l, eave), new PointF(x + s / 2, top), new PointF(r, eave), new PointF(r, bottom) });
+        float dl = l + s * 0.2f, dr = r - s * 0.2f;
+        for (int i = 0; i < 3; i++) { float y = eave + s * 0.2f + i * s * 0.17f; g.DrawLine(p, dl, y, dr, y); }
+    }
+
+    static Color Lighter(Color c, int by) =>
+        Color.FromArgb(Math.Min(255, c.A + by), Math.Min(255, c.R + by), Math.Min(255, c.G + by), Math.Min(255, c.B + by));
+
+    void Draw()
+    {
+        if (!IsHandleCreated || Width < 4 || Height < 4) return;
+        using Bitmap bmp = new(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            float r = (Height - 1) / 2f;
+            using GraphicsPath pill = new();
+            pill.AddArc(0.5f, 0.5f, 2 * r, 2 * r, 90, 180);
+            pill.AddArc(Width - 1.5f - 2 * r, 0.5f, 2 * r, 2 * r, 270, 180);
+            pill.CloseFigure();
+            Color fill = hot && usable ? Lighter(back, 30) : back;
+            using (SolidBrush b = new(fill)) g.FillPath(b, pill);
+
+            using StringFormat mid = new() { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+            SizeF words = g.MeasureString(text, Font, PointF.Empty, mid);
+            float iw = icon == "" ? 0 : iconFont.Height + 4;
+            float x = Math.Max(r * 0.6f, (Width - iw - words.Width) / 2f);
+            using SolidBrush ink = new(fore);
+            if (icon == GarageIcon) DrawGarage(g, fore, x, Height / 2f, iconFont.Height * 0.8f);
+            else if (icon != "") g.DrawString(icon, iconFont, ink, new RectangleF(x, 1, iw, Height), mid);
+            g.DrawString(text, Font, ink, new RectangleF(x + iw, 0, Width - x - iw - r * 0.6f, Height), mid);
+        }
+        // Windows wants each colour already mixed with its see-through amount; copying the bitmap straight across keeps that
+        // (the usual GetHbitmap route loses it, which left light fringes on the rounded edges)
+        byte[] info = new byte[40];
+        BitConverter.GetBytes(40).CopyTo(info, 0); BitConverter.GetBytes(Width).CopyTo(info, 4); BitConverter.GetBytes(-Height).CopyTo(info, 8);
+        BitConverter.GetBytes((short)1).CopyTo(info, 12); BitConverter.GetBytes((short)32).CopyTo(info, 14);
+        IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hb = CreateDIBSection(screen, info, 0, out IntPtr bits, IntPtr.Zero, 0), old = SelectObject(mem, hb);
+        var data = bmp.LockBits(new Rectangle(0, 0, Width, Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        byte[] px = new byte[Width * Height * 4];
+        for (int row = 0; row < Height; row++) Marshal.Copy(data.Scan0 + row * data.Stride, px, row * Width * 4, Width * 4);
+        bmp.UnlockBits(data);
+        Marshal.Copy(px, 0, bits, px.Length);
+        try
+        {
+            SIZE size = new() { cx = Width, cy = Height };
+            POINT at = new() { x = Left, y = Top }, from = new();
+            BLEND blend = new() { op = 0, flags = 0, alpha = 255, format = 1 };
+            UpdateLayeredWindow(Handle, screen, ref at, ref size, mem, ref from, 0, ref blend, 2);
+        }
+        finally { SelectObject(mem, old); DeleteObject(hb); DeleteDC(mem); ReleaseDC(IntPtr.Zero, screen); }
     }
 }
 
@@ -177,21 +258,26 @@ sealed class PopupForm : OverlayForm
     public static readonly string[] TalkTexts = { "Talk", "Talking", "No microphone", "Talk didn't work" };
     public bool HasTalk;               // shown when the camera's live video can talk
 
-    // The door button and Talk sit side by side, centred at the bottom of the video
+    // Near the bottom of the video, centred: the door button and Talk side by side with a gap between, or one alone
     public (Rectangle door, Rectangle talk) ButtonSpots()
     {
         Rectangle v = Bounds;
-        int h = Door.RowHeight, gap = 8;
-        int wd = DoorTexts == null ? 0 : Door.WidthFor(DoorTexts), wt = HasTalk ? TalkButton.WidthFor(TalkTexts) : 0;
-        int room = v.Width - 20 - (wd > 0 && wt > 0 ? gap : 0);
+        int h = Door.RowHeight, edge = Math.Max(14, v.Height / 22), gap = Math.Max(16, v.Width / 16);
+        int wd = DoorTexts == null ? 0 : Door.FitWidth, wt = HasTalk ? TalkButton.FitWidth : 0;
+        int room = v.Width - 2 * edge - (wd > 0 && wt > 0 ? gap : 0);
         if (wd + wt > room)
         {
             double k = (double)room / (wd + wt);
             wd = (int)(wd * k); wt = (int)(wt * k);
         }
-        int total = wd + wt + (wd > 0 && wt > 0 ? gap : 0);
-        int x = v.X + (v.Width - total) / 2, y = v.Bottom - h - 14;
-        return (new Rectangle(x, y, wd, h), new Rectangle(x + wd + (wd > 0 ? gap : 0), y, wt, h));
+        int y = v.Bottom - h - edge;
+        if (wd > 0 && wt > 0)
+        {
+            int mid = v.X + v.Width / 2;   // each grows outward from the middle, so neither moves when the other's words change
+            mid = Math.Clamp(mid, v.X + edge + wd + gap / 2, v.Right - edge - wt - gap / 2);   // a long wording pushes the pair over rather than off the video
+            return (new Rectangle(mid - gap / 2 - wd, y, wd, h), new Rectangle(mid + gap / 2, y, wt, h));
+        }
+        return (new Rectangle(v.X + (v.Width - wd) / 2, y, wd, h), new Rectangle(v.X + (v.Width - wt) / 2, y, wt, h));
     }
     const int Left1 = 1, Right1 = 2, Top1 = 4, Bottom1 = 8, SmallestHeight = 150;
     int zone;

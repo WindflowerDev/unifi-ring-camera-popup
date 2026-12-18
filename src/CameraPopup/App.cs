@@ -472,11 +472,12 @@ sealed class TrayApp : ApplicationContext, IAppControl
             DateTime keep = DateTime.Now.AddSeconds(5);
             if (hideAt < keep) hideAt = keep;
         }
-        Color dark = Color.FromArgb(32, 32, 32);
+        Color dark = Color.FromArgb(153, 0, 0, 0);   // see-through black, like the Talk button
+        popup.Door.Symbol = a.Entity.StartsWith("lock.") ? ActionButton.LockIcon : a.Entity.StartsWith("cover.") ? ActionButton.GarageIcon : "";
         if (doorStep == 2) popup.Door.Set(a.Busy, dark, false);
-        else if (doorStep == 3) popup.Door.Set("That didn't work", Color.FromArgb(120, 30, 30), false);
-        else if (state == a.ReadyState) popup.Door.Set(a.Label, Color.FromArgb(0, 95, 184), true);
-        else if (state == a.DoneState) popup.Door.Set(a.Done, Color.FromArgb(22, 110, 60), false);
+        else if (doorStep == 3) popup.Door.Set("That didn't work", Color.FromArgb(235, 120, 30, 30), false);
+        else if (state == a.ReadyState) popup.Door.Set(a.Label, dark, true);
+        else if (state == a.DoneState) popup.Door.Set(a.Done, Color.FromArgb(235, 22, 110, 60), false);
         else popup.Door.Set(state == null ? (connected ? "Device not found" : "Not connected") : char.ToUpper(state[0]) + state[1..], dark, false);
 
         Rectangle v = popup.Bounds;
@@ -521,10 +522,11 @@ sealed class TrayApp : ApplicationContext, IAppControl
             DateTime keep = DateTime.Now.AddSeconds(10);   // stays open while talking
             if (hideAt < keep) hideAt = keep;
         }
+        popup.TalkButton.Symbol = ActionButton.MicIcon;
         bool problem = talkProblem != null && (DateTime.Now - talkProblemAt).TotalSeconds < 4;
-        if (problem) popup.TalkButton.Set(talkProblem is "NotFoundError" or "NotAllowedError" or "NotReadableError" ? "No microphone" : "Talk didn't work", Color.FromArgb(120, 30, 30), true);
+        if (problem) popup.TalkButton.Set(talkProblem is "NotFoundError" or "NotAllowedError" or "NotReadableError" ? "No microphone" : "Talk didn't work", Color.FromArgb(235, 120, 30, 30), true);
         else if (w.Talking) popup.TalkButton.Set("Talking", Color.FromArgb(255, 214, 10), true, Color.FromArgb(58, 47, 0));
-        else popup.TalkButton.Set("Talk", Color.FromArgb(32, 32, 32), true);
+        else popup.TalkButton.Set("Talk", Color.FromArgb(153, 0, 0, 0), true);
 
         bool want = forceX || w.Talking || problem || popup.Bounds.Contains(Cursor.Position);
         Rectangle spot = popup.ButtonSpots().talk;
