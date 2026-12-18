@@ -156,6 +156,15 @@
                     <option value="doorbell">Doorbell press only</option>
                   </select>
                 </div>
+                <div class="field" id="detectField" hidden>
+                  <label for="detect">Pop up for</label>
+                  <select id="detect">
+                    <option value="anyMotion">Any motion</option>
+                    <option value="people">People</option>
+                    <option value="vehicles">Vehicles</option>
+                    <option value="peopleOrVehicles">People or vehicles</option>
+                  </select>
+                </div>
                 <div class="field">
                   <label for="size">Pop-up size</label>
                   <input type="range" id="size" min="15" max="60" step="1">

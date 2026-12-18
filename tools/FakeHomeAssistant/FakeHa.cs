@@ -401,6 +401,7 @@ public static class Data
         new("camera.driveway_medium_resolution_channel", "Driveway Medium resolution channel", "recording", "dev-driveway", "unifiprotect"),
         new("binary_sensor.driveway_motion", "Driveway Motion", "off", "dev-driveway", "unifiprotect", "motion"),
         new("binary_sensor.driveway_person_detected", "Driveway Person detected", "off", "dev-driveway", "unifiprotect", "occupancy"),
+        new("binary_sensor.driveway_vehicle_detected", "Driveway Vehicle detected", "off", "dev-driveway", "unifiprotect"),   // no device class, like real UniFi
         new("camera.garden_high_resolution_channel", "Garden High resolution channel", "recording", "dev-garden", "unifiprotect"),
         new("binary_sensor.garden_motion", "Garden Motion", "off", "dev-garden", "unifiprotect", "motion"),
         new("camera.garden", "Garden", "streaming", "dev-garden-generic", "generic"),

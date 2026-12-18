@@ -262,11 +262,13 @@ $("addForm").addEventListener("submit", async e => {
 let cams = [], selected = null, doors = null, camDirty = false, preview = null;
 const SIZE_LABEL = v => v < 22 ? "Small" : v < 34 ? "Medium" : v < 46 ? "Large" : "Very large";
 
+const DETECT_WORD = { people: "People", vehicles: "Vehicles", peopleOrVehicles: "People or vehicles" };
+
 function camSubtitle(c) {
-  const parts = [];
+  const parts = [], what = DETECT_WORD[c.detect] || "Motion";
   if (c.showWhen === "doorbell") parts.push("Doorbell only");
-  else if (c.showWhen === "motion") parts.push("Motion only");
-  else parts.push(c.doorbell.length ? "Motion or doorbell" : "Motion");
+  else if (c.showWhen === "motion") parts.push(DETECT_WORD[c.detect] ? what + " only" : "Motion only");
+  else parts.push(c.doorbell.length ? what + " or doorbell" : what);
   if (c.button && c.button.enabled && c.button.confirmed) parts.push("button");
   return parts.join(", ");
 }
@@ -309,6 +311,13 @@ async function selectCam(id, force) {
   $("showWhen").options[0].disabled = !(hasBell && hasMotion);
   $("showWhen").options[1].disabled = !hasMotion;
   $("showWhen").options[2].disabled = !hasBell;
+  const hasPeople = c.people.length > 0, hasCars = c.vehicles.length > 0;
+  $("detectField").hidden = !(hasPeople || hasCars);
+  $("detect").options[1].disabled = !hasPeople;
+  $("detect").options[2].disabled = !hasCars;
+  $("detect").options[3].disabled = !(hasPeople && hasCars);
+  $("detect").value = c.detect || "anyMotion";
+  updateDetect();
   $("size").value = Math.round(c.height * 100);
   $("lens").value = Math.round(-c.lensK1 / 0.06);
   $("videoFrom").value = c.video;
@@ -417,6 +426,7 @@ function formCamera() {
   return {
     id: selected.id,
     showWhen: $("showWhen").value,
+    detect: $("detect").value,
     height: Number($("size").value) / 100,
     lensK1: -0.06 * Number($("lens").value),
     lensK2: -0.005 * Number($("lens").value),
@@ -430,7 +440,13 @@ function formCamera() {
 }
 
 function changed() { camDirty = true; $("camSaved").textContent = ""; }
-for (const id of ["showWhen", "size", "videoFrom", "keepOpen", "directUrl", "talkOn"]) $(id).addEventListener("input", changed);
+for (const id of ["showWhen", "detect", "size", "videoFrom", "keepOpen", "directUrl", "talkOn"]) $(id).addEventListener("input", changed);
+$("showWhen").addEventListener("input", updateDetect);
+
+// "Pop up for" means nothing when only the doorbell makes it pop up
+function updateDetect() {
+  $("detect").disabled = $("showWhen").value === "doorbell";
+}
 $("videoFrom").addEventListener("input", updateDirect);
 $("lens").addEventListener("input", () => { changed(); if (preview) preview.lens(-0.06 * $("lens").value, -0.005 * $("lens").value); });
 $("btnOn").addEventListener("input", () => {

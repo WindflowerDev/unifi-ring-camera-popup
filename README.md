@@ -13,6 +13,7 @@ A small Windows app that shows a live camera in the corner of your screen when [
 
 - Finds your cameras, motion sensors and doorbells in Home Assistant. Nothing to type in by hand
 - Appears only once live video is playing
+- Pops up for any motion, or only for people or vehicles on cameras with smart detections, such as UniFi
 - Stays up until motion stops, or for a set time
 - Drag it anywhere, or drag a corner to resize it. It remembers where you left it
 - Optional button on each camera, such as **Open Garage** or **Unlock Door**
@@ -56,6 +57,7 @@ Camera Popup lists the cameras in Home Assistant that have live video. It joins 
 | Setting | What it does |
 |---|---|
 | Show when | Motion, a doorbell press, or either |
+| Pop up for | For UniFi cameras (and others that spot people and cars): any motion, only people, only vehicles, or people or vehicles. Uses the camera's own smart detections in Home Assistant |
 | Pop-up size | How big it opens. Dragging a corner of a pop-up changes it too |
 | Flatten fisheye | Straightens a doorbell's curved picture. The preview shows the result as you move it |
 | Video from | **Automatic** uses the fastest way: UniFi direct (about 0.3 seconds), then Home Assistant (1 to 3 seconds). You can also give a direct `rtsp://` address |

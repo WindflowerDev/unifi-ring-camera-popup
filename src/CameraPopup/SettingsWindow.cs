@@ -91,7 +91,7 @@ sealed class SettingsWindow : Form
                 "choose" => Choose(m!),
                 "addByAddress" => AddByAddress((string?)m!["name"] ?? "", (string?)m["url"] ?? ""),
                 "openHa" => OpenHa(),
-                "cameras" => Cameras(),
+                "cameras" => await CamerasFresh(),
                 "doors" => await Doors(),
                 "talkSupport" => await TalkSupport((string?)m!["entity"] ?? ""),
                 "saveCamera" => SaveCamera(m!["camera"]!),
@@ -341,6 +341,23 @@ sealed class SettingsWindow : Form
     public void CamerasChanged() => Send(new JsonObject { ["event"] = "camerasChanged" });
 
     // ---------- Cameras screen ----------
+    // Opening the screen picks up person and vehicle sensors added in Home Assistant since the camera was set up
+    async Task<JsonNode?> CamerasFresh()
+    {
+        try
+        {
+            if (ha == null && settings.HomeAssistant != null && Secrets.Has(Secrets.HomeAssistantFile)) await TestHa(settings.HomeAssistant, "");
+            if (ha != null && settings.Cameras.Aggregate(false, (any, c) => Discovery.UpdateDetections(c, ha) | any))
+            {
+                foreach (CameraSettings c in settings.Cameras.Where(c => c.Detect != Detect.AnyMotion && c.People.Count + c.Vehicles.Count == 0)) c.Detect = Detect.AnyMotion;
+                settings.Save();
+                SettingsChanged?.Invoke();
+            }
+        }
+        catch (Exception ex) { AppPaths.Log("Settings: couldn't check for person and vehicle sensors: " + ex.GetBaseException().Message); }
+        return Cameras();
+    }
+
     JsonNode? Cameras()
     {
         JsonArray list = new();
@@ -349,7 +366,7 @@ sealed class SettingsWindow : Form
             JsonObject o = JsonSerializer.SerializeToNode(c, AppSettings.json)!.AsObject();
             string? pic = c.Picture ?? (c.HaEntity != null && !(c.HaEntity.Contains("live_view")) ? c.HaEntity : null);
             o["picture"] = pic;
-            o["motionCanEnd"] = c.Motion.Any(x => !x.StartsWith("event."));
+            o["motionCanEnd"] = c.Motion.Concat(c.People).Concat(c.Vehicles).Any(x => !x.StartsWith("event."));
             o["hasUniFi"] = c.UniFiId != null && settings.UniFi != null;
             o["unifiAddressKnown"] = c.UniFiId != null && app.DirectUrlFor(c) != c.DirectUrl;
             o["route"] = Route(c);
@@ -405,6 +422,13 @@ sealed class SettingsWindow : Form
         CameraSettings c = JsonSerializer.Deserialize<CameraSettings>(JsonSerializer.Serialize(original, AppSettings.json), AppSettings.json)!;
         CameraSettings p = JsonSerializer.Deserialize<CameraSettings>(n.ToJsonString(), AppSettings.json)!;
         c.ShowWhen = p.ShowWhen;
+        c.Detect = p.Detect switch
+        {
+            Detect.People when c.People.Count > 0 => Detect.People,
+            Detect.Vehicles when c.Vehicles.Count > 0 => Detect.Vehicles,
+            Detect.PeopleOrVehicles when c.People.Count > 0 && c.Vehicles.Count > 0 => Detect.PeopleOrVehicles,
+            _ => Detect.AnyMotion,
+        };
         c.Height = Math.Clamp(p.Height, 0.12, 0.7);
         c.LensK1 = Math.Clamp(p.LensK1, -0.6, 0);
         c.LensK2 = Math.Clamp(p.LensK2, -0.06, 0);

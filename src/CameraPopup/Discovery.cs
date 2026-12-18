@@ -10,6 +10,7 @@ class FoundCamera
     public string? PictureEntity;           // a still-picture entry when there is one, so the card never wakes a doorbell
     public List<string> Merged = new();     // other entries folded into this one
     public List<string> Motion = new(), Doorbell = new();
+    public List<string> People = new(), Vehicles = new();   // smart detections, e.g. UniFi "Person detected"
     public bool SensorsFromNamesake;        // sensors came from another device with the same name, not the camera's own
     public DoorSuggestion? Suggestion;
     public string? MaybeSameAs;             // Key of another camera that might be the same one: the user decides
@@ -145,9 +146,28 @@ static class Discovery
         {
             if (e.Domain == "event" && e.DeviceClass == "doorbell") f.Doorbell.Add(e.EntityId);
             else if (e.Domain == "event" && e.DeviceClass == "motion") f.Motion.Add(e.EntityId);
+            else if (IsPerson(e)) f.People.Add(e.EntityId);
+            else if (IsVehicle(e)) f.Vehicles.Add(e.EntityId);
             else if (e.Domain == "binary_sensor" && AppSettings.LooksLikeDoorbell(e.EntityId)) f.Doorbell.Add(e.EntityId);
             else if (e.Domain == "binary_sensor" && (e.DeviceClass == "motion" || (e.DeviceClass == null && e.EntityId.EndsWith("_motion")))) f.Motion.Add(e.EntityId);
         }
+    }
+
+    // Smart detections: UniFi Protect names them binary_sensor.<camera>_person_detected, Reolink binary_sensor.<camera>_person
+    static bool IsPerson(HaEntity e) => e.Domain == "binary_sensor" && (e.EntityId.EndsWith("_person_detected") || e.EntityId.EndsWith("_person"));
+    static bool IsVehicle(HaEntity e) => e.Domain == "binary_sensor" && (e.EntityId.EndsWith("_vehicle_detected") || e.EntityId.EndsWith("_vehicle"));
+
+    // Refreshes a saved camera's person and vehicle sensors from its own device. True when they changed.
+    public static bool UpdateDetections(CameraSettings c, HaSnapshot ha)
+    {
+        if (c.HaDevice == null) return false;
+        List<HaEntity> mine = ha.Entities.Where(e => !e.Hidden && e.DeviceId == c.HaDevice).ToList();
+        List<string> people = mine.Where(IsPerson).Select(e => e.EntityId).OrderBy(x => x).ToList();
+        List<string> vehicles = mine.Where(IsVehicle).Select(e => e.EntityId).OrderBy(x => x).ToList();
+        if (people.SequenceEqual(c.People) && vehicles.SequenceEqual(c.Vehicles)) return false;
+        c.People = people;
+        c.Vehicles = vehicles;
+        return true;
     }
 
     static readonly string[] NotADoor = { "charge", "charging", "cable", "trunk", "frunk", "window", "vehicle", "car ", "tailgate", "boot", "child" };
@@ -242,6 +262,8 @@ static class Discovery
         c.HaEntity = f.Key;
         c.HaDevice = f.DeviceId;
         c.UniFiId = f.UniFi?.Id;
+        c.People = f.People.OrderBy(x => x).ToList();
+        c.Vehicles = f.Vehicles.OrderBy(x => x).ToList();
     }
 
     static string UniqueId(AppSettings s, string id)

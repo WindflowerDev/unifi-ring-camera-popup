@@ -115,6 +115,7 @@ class AppSettings
 enum VideoSource { Automatic, HomeAssistant, Direct }
 enum ShowWhen { Motion, Doorbell, Both }
 enum HoldMode { UntilMotionStops, Seconds }
+enum Detect { AnyMotion, People, Vehicles, PeopleOrVehicles }   // which motion makes it pop up (smart detections, e.g. UniFi)
 
 class CameraSettings
 {
@@ -129,6 +130,9 @@ class CameraSettings
     public ShowWhen ShowWhen { get; set; } = ShowWhen.Both;
     public List<string> Motion { get; set; } = new();
     public List<string> Doorbell { get; set; } = new();
+    public Detect Detect { get; set; } = Detect.AnyMotion;
+    public List<string> People { get; set; } = new();     // "person detected" sensors on this camera
+    public List<string> Vehicles { get; set; } = new();   // "vehicle detected" sensors on this camera
     public HoldMode Hold { get; set; } = HoldMode.UntilMotionStops;
     public int HoldSeconds { get; set; } = 30;
     public double Aspect { get; set; } = 16 / 9.0;
@@ -139,6 +143,19 @@ class CameraSettings
     public double LensK2 { get; set; }
     public ButtonSettings? Button { get; set; }
     public bool Talk { get; set; }                  // Talk button on the pop-up (Home Assistant two-way audio)
+
+    // The sensors whose motion makes this camera pop up. Falls back to any motion when the chosen sensors are gone.
+    public List<string> MotionTriggers()
+    {
+        List<string> t = Detect switch
+        {
+            Detect.People => People.ToList(),
+            Detect.Vehicles => Vehicles.ToList(),
+            Detect.PeopleOrVehicles => People.Concat(Vehicles).ToList(),
+            _ => Motion.ToList(),
+        };
+        return t.Count > 0 ? t : Motion.ToList();
+    }
 
     public static string MakeId(string name)
     {

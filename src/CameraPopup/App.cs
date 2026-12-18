@@ -104,7 +104,7 @@ sealed class TrayApp : ApplicationContext, IAppControl
     void Apply()
     {
         BuildMenu();
-        List<string> watch = settings.Cameras.SelectMany(c => c.Motion.Concat(c.Doorbell)).ToList();
+        List<string> watch = settings.Cameras.SelectMany(c => c.MotionTriggers().Concat(c.Doorbell)).ToList();
         watch.AddRange(settings.Cameras.Where(c => c.Button is { Enabled: true, Confirmed: true }).Select(c => c.Button!.Entity));
         string? token = Secrets.Read(Secrets.HomeAssistantFile);
         string key = settings.HomeAssistant + "|" + (token == null ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)))) + "|" + string.Join(",", watch.Distinct().OrderBy(x => x));
@@ -223,13 +223,13 @@ sealed class TrayApp : ApplicationContext, IAppControl
         if (!fired) return;
         foreach (CameraSettings c in settings.Cameras)
         {
-            bool motion = c.Motion.Contains(entity) && c.ShowWhen != ShowWhen.Doorbell;
+            bool motion = c.MotionTriggers().Contains(entity) && c.ShowWhen != ShowWhen.Doorbell;
             bool bell = c.Doorbell.Contains(entity) && c.ShowWhen != ShowWhen.Motion;
             if (motion || bell) Show(c, entity);
         }
     }
 
-    bool CanStayUntilMotionStops(CameraSettings c) => c.Motion.Any(m => !IsEvent(m));
+    bool CanStayUntilMotionStops(CameraSettings c) => c.MotionTriggers().Any(m => !IsEvent(m));
 
     int HoldSeconds(CameraSettings c) =>
         testing ? settings.Seconds
@@ -239,7 +239,7 @@ sealed class TrayApp : ApplicationContext, IAppControl
     bool StillMoving()
     {
         if (current == null || testing || current.Hold != HoldMode.UntilMotionStops || (DateTime.Now - motionSince).TotalSeconds > LongestSeconds) return false;
-        return current.Motion.Any(t => !IsEvent(t) && states.TryGetValue(t, out string? v) && v == "on");
+        return current.MotionTriggers().Any(t => !IsEvent(t) && states.TryGetValue(t, out string? v) && v == "on");
     }
 
     // ---------- the pop-up ----------

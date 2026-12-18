@@ -56,6 +56,35 @@ public class DiscoveryTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Person_and_vehicle_detections_are_found_but_off_until_chosen()
+    {
+        List<FoundCamera> f = Discovery.Find(ha, new AppSettings(), null);
+        FoundCamera d = f.Single(x => x.Name == "Driveway");
+        Assert.Equal(new[] { "binary_sensor.driveway_person_detected" }, d.People);
+        Assert.Equal(new[] { "binary_sensor.driveway_vehicle_detected" }, d.Vehicles);
+        Assert.Empty(f.Single(x => x.Name == "Porch").People);   // Ring has none
+
+        AppSettings s = new();
+        Discovery.Apply(s, f, new List<string> { d.Key }, new Dictionary<string, (int, int)>());
+        CameraSettings c = s.Cameras.Single();
+        Assert.Equal(Detect.AnyMotion, c.Detect);
+        Assert.Equal(new[] { "binary_sensor.driveway_motion" }, c.MotionTriggers());
+        c.Detect = Detect.People;
+        Assert.Equal(new[] { "binary_sensor.driveway_person_detected" }, c.MotionTriggers());
+        c.Detect = Detect.PeopleOrVehicles;
+        Assert.Equal(new[] { "binary_sensor.driveway_person_detected", "binary_sensor.driveway_vehicle_detected" }, c.MotionTriggers());
+
+        // sensors gone from Home Assistant: back to any motion rather than never popping up
+        c.People.Clear(); c.Vehicles.Clear();
+        Assert.Equal(new[] { "binary_sensor.driveway_motion" }, c.MotionTriggers());
+
+        // a camera set up before this version picks them up again
+        Assert.True(Discovery.UpdateDetections(c, ha));
+        Assert.Equal(new[] { "binary_sensor.driveway_vehicle_detected" }, c.Vehicles);
+        Assert.False(Discovery.UpdateDetections(c, ha));
+    }
+
+    [Fact]
     public void Same_name_from_another_integration_is_a_question_for_the_user()
     {
         List<FoundCamera> f = Discovery.Find(ha, new AppSettings(), null);
